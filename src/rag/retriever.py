@@ -1,0 +1,174 @@
+import json
+import os
+import re
+from dataclasses import dataclass
+import numpy as np
+from rank_bm25 import BM25Okapi
+
+from src.config import BASE_DIR
+
+DEFAULT_QUESTION_BANK = os.path.join(BASE_DIR, "data", "question_bank.json")
+# Model đa ngữ nhẹ chạy CPU (~120MB RAM), hỗ trợ tốt tiếng Việt + tiếng Anh, không chiếm 6GB VRAM GPU
+EMBEDDING_MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
+KNOWN_TECH_TERMS = [
+    "AI Engineer", "Machine Learning", "Deep Learning", "Prompt Engineering", "Context Engineering",
+    "Hybrid Search", "Cross-Encoder", "Bi-Encoder", "Self-Attention", "Fine-tuning", "KV Cache",
+    "Agent Memory", "Multi-Agent", "Code-Switching", "System Design", "Microservices",
+    "RAG", "RAG 2.0", "LLM", "NLP", "ASR", "STT", "TTS", "VAD", "WER", "BM25", "RRF",
+    "Python", "FastAPI", "PyTorch", "TensorFlow", "Docker", "Kubernetes", "Redis", "PostgreSQL",
+    "MongoDB", "SQL", "FAISS", "ChromaDB", "LangChain", "LangGraph", "Ollama", "Whisper", "Piper",
+    "Transformer", "LoRA", "QLoRA", "GGUF", "Quantization", "Reranker", "Chunking", "Embedding",
+    "Vector", "API", "REST", "gRPC", "Git", "Linux", "CUDA", "VRAM", "Async", "Chatbot", "Agent",
+]
+
+
+@dataclass
+class QuestionItem:
+    id: str
+    topic: str
+    difficulty: str
+    question: str
+    expected_points: list[str]
+    keywords: list[str]
+    score: float = 0.0
+
+
+def _tokenize(text: str) -> list[str]:
+    return re.findall(r"\w+", (text or "").lower())
+
+
+def extract_tech_keywords(
+    text: str,
+    extra_keywords: list[str] | None = None,
+    max_keywords: int = 15,
+) -> list[str]:
+    """Trích xuất danh sách thuật ngữ IT chuẩn hóa, loại trùng lặp, giữ nguyên thứ tự ưu tiên."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add(term: str) -> None:
+        clean = term.strip()
+        if not clean:
+            return
+        key = clean.lower()
+        if key not in seen:
+            seen.add(key)
+            found.append(clean)
+
+    for kw in (extra_keywords or []):
+        if isinstance(kw, str):
+            _add(kw)
+
+    src = text or ""
+    for term in KNOWN_TECH_TERMS:
+        if re.search(r"\b" + re.escape(term) + r"\b", src, flags=re.IGNORECASE):
+            _add(term)
+
+    return found[:max_keywords]
+
+
+class HybridQuestionRetriever:
+    """RAG 2.0: Hybrid Search (BM25 + Dense Multilingual Embedding trên CPU) + RRF + Keyword Reranking."""
+
+    def __init__(self, bank_path: str = DEFAULT_QUESTION_BANK):
+        with open(bank_path, "r", encoding="utf-8") as f:
+            raw_items = json.load(f)
+
+        self.items: list[QuestionItem] = [QuestionItem(**item) for item in raw_items]
+        self.corpus_texts = [
+            f"{it.topic} {it.difficulty} {it.question} {' '.join(it.keywords)} {' '.join(it.expected_points)}"
+            for it in self.items
+        ]
+        self.bm25 = BM25Okapi([_tokenize(t) for t in self.corpus_texts]) if self.items else None
+        self._embedder = None
+        self._doc_embeddings: np.ndarray | None = None
+        self.dense_available: bool = True
+
+    def _ensure_embeddings(self) -> None:
+        if self._embedder is not None or not self.dense_available or not self.items:
+            return
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            try:
+                self._embedder = SentenceTransformer(
+                    EMBEDDING_MODEL_NAME, device="cpu", local_files_only=True
+                )
+            except Exception:
+                self._embedder = SentenceTransformer(EMBEDDING_MODEL_NAME, device="cpu")
+            self._doc_embeddings = self._embedder.encode(
+                self.corpus_texts, normalize_embeddings=True, show_progress_bar=False
+            )
+        except Exception:
+            self.dense_available = False
+            self._embedder = None
+            self._doc_embeddings = None
+
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = 5,
+        exclude_ids: set[str] | None = None,
+        rrf_k: int = 60,
+    ) -> list[QuestionItem]:
+        if not self.items or top_k <= 0:
+            return []
+
+        exclude_ids = exclude_ids or set()
+        q_clean = (query or "").strip()
+        if not q_clean:
+            q_clean = "AI Engineer RAG LLM Python"
+
+        q_tokens = _tokenize(q_clean)
+        q_token_set = set(q_tokens)
+
+        # 1. BM25 sparse ranking
+        bm25_scores = self.bm25.get_scores(q_tokens) if self.bm25 else np.zeros(len(self.items))
+        bm25_ranks = np.argsort(-bm25_scores)
+
+        rrf_scores: dict[int, float] = {}
+        for rank, idx in enumerate(bm25_ranks):
+            rrf_scores[int(idx)] = rrf_scores.get(int(idx), 0.0) + 1.0 / (rrf_k + rank + 1)
+
+        # 2. Dense multilingual ranking trên CPU (nếu khả dụng offline)
+        self._ensure_embeddings()
+        if self.dense_available and self._embedder is not None and self._doc_embeddings is not None:
+            q_emb = self._embedder.encode([q_clean], normalize_embeddings=True, show_progress_bar=False)[0]
+            dense_scores = np.dot(self._doc_embeddings, q_emb)
+            dense_ranks = np.argsort(-dense_scores)
+            for rank, idx in enumerate(dense_ranks):
+                rrf_scores[int(idx)] = rrf_scores.get(int(idx), 0.0) + 1.0 / (rrf_k + rank + 1)
+
+        # 3. Lightweight Reranking trên top candidates (RRF + exact keyword overlap boost)
+        cand_limit = min(len(self.items), max(top_k * 3, 15))
+        top_candidates = sorted(rrf_scores.keys(), key=lambda i: rrf_scores[i], reverse=True)[:cand_limit]
+
+        reranked: list[tuple[int, float]] = []
+        max_rrf = max((rrf_scores[i] for i in top_candidates), default=1.0) or 1.0
+        for idx in top_candidates:
+            item = self.items[idx]
+            if item.id in exclude_ids:
+                continue
+            kw_tokens = set(_tokenize(" ".join(item.keywords) + " " + item.topic))
+            overlap = len(q_token_set & kw_tokens) / max(len(kw_tokens), 1)
+            final_score = 0.8 * (rrf_scores[idx] / max_rrf) + 0.2 * overlap
+            reranked.append((idx, final_score))
+
+        reranked.sort(key=lambda pair: pair[1], reverse=True)
+
+        results: list[QuestionItem] = []
+        for idx, score in reranked[:top_k]:
+            item = self.items[idx]
+            results.append(
+                QuestionItem(
+                    id=item.id,
+                    topic=item.topic,
+                    difficulty=item.difficulty,
+                    question=item.question,
+                    expected_points=item.expected_points,
+                    keywords=item.keywords,
+                    score=round(score, 4),
+                )
+            )
+        return results

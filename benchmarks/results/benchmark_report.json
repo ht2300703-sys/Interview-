@@ -1,0 +1,115 @@
+{
+  "timestamp": "2026-12-18T03:13:14",
+  "note": "Audio kiểm thử được tổng hợp 100% cục bộ bằng Piper TTS (Zero Cloud API).",
+  "asr": {
+    "mean_wer_raw": 0.1209,
+    "mean_wer_corrected": 0.3451,
+    "mean_kw_recall_raw": 0.73,
+    "mean_kw_recall_corrected": 0.87,
+    "rows": [
+      {
+        "id": "vi_en_01",
+        "reference": "Em dùng RAG kết hợp BM25 và Vector Search để giảm hallucination cho LLM.",
+        "raw_asr": "Em dùng rắc kết hợp BM25 và Vector Search để giảm hallucination cho LLM.",
+        "corrected_asr": "Tôi sử dụng RAG kết hợp BM25 và Vector Search để giảm hallucination cho LLM.",
+        "wer_raw": 0.0714,
+        "wer_corrected": 0.2143,
+        "kw_recall_raw": 0.8,
+        "kw_recall_corrected": 1.0,
+        "stt_latency": 0.54,
+        "corr_latency": 2.11
+      },
+      {
+        "id": "vi_en_02",
+        "reference": "Hệ thống dùng FastAPI với Python và Docker để triển khai backend nhanh hơn.",
+        "raw_asr": "Hệ thống dùng FastAPI với Titan và Docker để triển khai backend nhanh hơn.",
+        "corrected_asr": "Hệ thống sử dụng FastAPI với Python và Docker để triển khai backend nhanh hơn.",
+        "wer_raw": 0.0714,
+        "wer_corrected": 0.1429,
+        "kw_recall_raw": 0.75,
+        "kw_recall_corrected": 1.0,
+        "stt_latency": 0.53,
+        "corr_latency": 0.42
+      },
+      {
+        "id": "vi_en_03",
+        "reference": "Em sử dụng Redis làm cache để tối ưu latency khi gọi API.",
+        "raw_asr": "Em sử dụng Redis làm kết để tối UL Latency khi gọi ATI.",
+        "corrected_asr": "Em sử dụng Redis làm kết để tối ưuize Latency khi gọi API.",
+        "wer_raw": 0.2308,
+        "wer_corrected": 0.1538,
+        "kw_recall_raw": 0.5,
+        "kw_recall_corrected": 0.75,
+        "stt_latency": 0.54,
+        "corr_latency": 0.33
+      },
+      {
+        "id": "vi_en_04",
+        "reference": "Để chạy LLM local trên GPU VRAM nhỏ em dùng Quantization với Ollama.",
+        "raw_asr": "Để chạy LLM logo trên TUV RAM nhỏ em dùng Quantization với Ollama.",
+        "corrected_asr": "Giới thiệu bản thân và dự án kỹ thuật: Để chạy LLM trên TPU nhỏ em dùng Quantization và Ollama.",
+        "wer_raw": 0.2308,
+        "wer_corrected": 1.0,
+        "kw_recall_raw": 0.6,
+        "kw_recall_corrected": 0.6,
+        "stt_latency": 0.53,
+        "corr_latency": 0.54
+      },
+      {
+        "id": "vi_en_05",
+        "reference": "Trong AI Agent em dùng Episodic Memory để ghi nhớ lịch sử phỏng vấn.",
+        "raw_asr": "Trong AI Agent, em dùng Episodic Memory để ghi nhớ lịch sử phỏng vấn.",
+        "corrected_asr": "Trong AI Agent, tôi sử dụng Episodic Memory để ghi nhớ lịch sử phỏng vấn.",
+        "wer_raw": 0.0,
+        "wer_corrected": 0.2143,
+        "kw_recall_raw": 1.0,
+        "kw_recall_corrected": 1.0,
+        "stt_latency": 0.54,
+        "corr_latency": 0.45
+      }
+    ]
+  },
+  "latency_sec": {
+    "rag_hybrid_cpu": 3.575,
+    "stt_mean": 0.54,
+    "post_corr_mean": 0.77,
+    "llm_mean": 1.35,
+    "tts_mean": 0.36,
+    "e2e_turn_mean": 3.02
+  },
+  "rubric_consistency": {
+    "runs": [
+      {
+        "overall": 7.5,
+        "technical_accuracy": 7.5,
+        "technical_depth": 7.0,
+        "problem_solving": 7.5,
+        "communication_voice": 8.0,
+        "used_fallback": false,
+        "latency_sec": 3.93
+      },
+      {
+        "overall": 7.5,
+        "technical_accuracy": 7.5,
+        "technical_depth": 7.0,
+        "problem_solving": 7.5,
+        "communication_voice": 8.0,
+        "used_fallback": false,
+        "latency_sec": 3.1
+      },
+      {
+        "overall": 7.5,
+        "technical_accuracy": 7.5,
+        "technical_depth": 7.0,
+        "problem_solving": 7.5,
+        "communication_voice": 8.0,
+        "used_fallback": false,
+        "latency_sec": 3.1
+      }
+    ],
+    "valid_json_rate": 1.0,
+    "overall_mean": 7.5,
+    "overall_std": 0.0,
+    "overall_range": 0.0
+  }
+}

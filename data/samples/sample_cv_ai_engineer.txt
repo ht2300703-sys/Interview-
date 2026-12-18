@@ -1,0 +1,17 @@
+NGUYỄN MINH HUY — AI ENGINEER INTERN (UIT - ĐHQG TP.HCM)
+Email: huy.uit@example.com | GitHub: github.com/huy-uit
+
+MỤC TIÊU NGHỀ NGHIỆP
+Sinh viên năm 3 ngành Khoa học Máy tính tại Trường ĐH Công nghệ Thông tin (UIT), định hướng phát triển các hệ thống AI Engineering 100% Local: RAG 2.0, Multi-Agent, và Voice AI.
+
+KỸ NĂNG KỸ THUẬT
+- Ngôn ngữ & Backend: Python, FastAPI, Docker, Redis, Git, Linux.
+- AI / NLP / Speech: PyTorch, HuggingFace Transformers, faster-whisper, Piper TTS, Ollama, RAG (BM25, FAISS, Sentence-Transformers, Reranking), Prompt Engineering.
+
+DỰ ÁN TIÊU BIỂU
+1. Voice-Enabled Multi-Agent Technical Interviewer (CS311 - UIT)
+   - Xây dựng hệ thống phỏng vấn kỹ thuật bằng giọng nói chạy 100% local trên RTX 3050 6GB VRAM.
+   - Kết hợp faster-whisper (large-v3-turbo GPU) + Context-Aware ASR Post-Correction cho câu Việt-Anh.
+   - Tích hợp RAG 2.0 (Hybrid Search BM25 + Dense CPU + RRF) và Multi-Agent chấm điểm Rubric.
+2. Hệ thống Hỏi đáp Tài liệu Học vụ UIT dùng RAG
+   - Xây dựng pipeline chunking PDF, tìm kiếm ngữ nghĩa và giảm hallucination.

@@ -1,0 +1,11 @@
+VỊ TRÍ: AI ENGINEER (NLP / RAG / VOICE AI)
+
+MÔ TẢ CÔNG VIỆC
+- Thiết kế và triển khai các hệ thống RAG 2.0 (Hybrid Search, Reranking, Evaluation) cho dữ liệu doanh nghiệp tiếng Việt.
+- Xây dựng kiến trúc AI Agent và Multi-Agent có quản lý bộ nhớ (Short-term, Episodic Memory) và kiểm soát Context Rot.
+- Tối ưu hóa độ trễ inference cho LLM local (Quantization, KV Cache, Ollama) và hệ thống Voice AI (Whisper ASR, VAD, TTS).
+
+YÊU CẦU ỨNG VIÊN
+- Thành thạo Python, FastAPI, Docker và Redis.
+- Hiểu rõ cơ chế hoạt động của Transformer, LoRA, RAG 2.0, và các chỉ số đánh giá (WER, Recall@K, RAGAS).
+- Có khả năng giải quyết bài toán Code-Switching Việt–Anh trong NLP/Speech là một lợi thế lớn.

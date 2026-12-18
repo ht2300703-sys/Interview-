@@ -1,0 +1,13 @@
+gradio>=5.0.0
+faster-whisper>=1.1.0
+av<14
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
+piper-tts>=1.2.0
+requests>=2.32.0
+soundfile>=0.12.1
+python-dotenv>=1.0.1
+pydantic>=2.9.0
+pypdf>=5.0.0
+rank-bm25>=0.2.2
+sentence-transformers>=3.0.0

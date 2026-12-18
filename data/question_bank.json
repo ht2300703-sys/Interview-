@@ -1,0 +1,162 @@
+[
+  {
+    "id": "rag_01",
+    "topic": "RAG",
+    "difficulty": "Junior",
+    "question": "RAG là gì và tại sao chúng ta cần dùng RAG thay vì chỉ fine-tune trực tiếp LLM?",
+    "expected_points": ["Giảm ảo giác (hallucination)", "Cập nhật tri thức mới không cần train lại", "Có thể trích dẫn nguồn (citation)", "Chi phí thấp hơn fine-tuning"],
+    "keywords": ["RAG", "LLM", "fine-tuning", "hallucination", "citation"]
+  },
+  {
+    "id": "rag_02",
+    "topic": "RAG",
+    "difficulty": "Middle",
+    "question": "Sự khác nhau giữa Hybrid Search và Dense Vector Search thuần túy trong hệ thống RAG là gì?",
+    "expected_points": ["Dense search mạnh về ngữ nghĩa nhưng yếu với từ khóa chính xác/mã sản phẩm", "BM25/Sparse search mạnh về khớp từ khóa chính xác", "Hybrid Search kết hợp cả hai (thường dùng RRF) để tăng Recall"],
+    "keywords": ["Hybrid Search", "BM25", "Dense Vector", "RRF", "Recall"]
+  },
+  {
+    "id": "rag_03",
+    "topic": "RAG",
+    "difficulty": "Middle",
+    "question": "Vai trò của Reranker (Cross-Encoder) trong RAG 2.0 là gì và tại sao không dùng Cross-Encoder cho toàn bộ kho dữ liệu?",
+    "expected_points": ["Bi-Encoder truy xuất nhanh top-K nhưng độ chính xác thấp hơn", "Cross-Encoder xét tương tác trực tiếp giữa query và document nên xếp hạng chính xác hơn", "Chi phí tính toán O(N) quá chậm nếu chạy trên toàn bộ database"],
+    "keywords": ["Reranker", "Cross-Encoder", "Bi-Encoder", "RAG 2.0", "latency"]
+  },
+  {
+    "id": "rag_04",
+    "topic": "RAG",
+    "difficulty": "Senior",
+    "question": "Chiến lược Chunking ảnh hưởng thế nào đến chất lượng RAG? Bạn sẽ xử lý thế nào với tài liệu có bảng biểu hoặc ngữ cảnh dài?",
+    "expected_points": ["Chunk quá nhỏ mất ngữ cảnh, quá lớn gây nhiễu embedding", "Overlap giúp giữ liên kết giữa các đoạn", "Semantic chunking / Parent-Document Retrieval / giữ nguyên cấu trúc bảng Markdown"],
+    "keywords": ["Chunking", "Overlap", "Semantic Chunking", "Parent Document", "Embedding"]
+  },
+  {
+    "id": "rag_05",
+    "topic": "RAG",
+    "difficulty": "Senior",
+    "question": "Làm thế nào để đánh giá một hệ thống RAG một cách định lượng? Hãy nêu các chỉ số quan trọng.",
+    "expected_points": ["Retrieval metrics: Recall@K, Precision@K, MRR, NDCG", "Generation metrics: Faithfulness, Answer Relevance, Context Precision (RAGAS)", "Latency và Token Cost"],
+    "keywords": ["Evaluation", "RAGAS", "Faithfulness", "Recall@K", "MRR"]
+  },
+  {
+    "id": "llm_01",
+    "topic": "LLM",
+    "difficulty": "Junior",
+    "question": "Cơ chế Self-Attention trong kiến trúc Transformer hoạt động như thế nào và độ phức tạp tính toán của nó là bao nhiêu?",
+    "expected_points": ["Tính tích vô hướng Q, K chia căn d_k rồi softmax nhân V", "Cho phép mỗi token chú ý tới mọi token khác trong chuỗi", "Độ phức tạp O(n^2) theo độ dài chuỗi n"],
+    "keywords": ["Transformer", "Self-Attention", "Query", "Key", "Value"]
+  },
+  {
+    "id": "llm_02",
+    "topic": "LLM",
+    "difficulty": "Middle",
+    "question": "KV Cache trong quá trình inference của LLM là gì và nó giúp tối ưu điều gì?",
+    "expected_points": ["Lưu lại ma trận Key và Value của các token trước đó", "Tránh tính toán lại ở mỗi bước sinh token autoregressive", "Đánh đổi bộ nhớ VRAM để giảm mạnh độ trễ inference"],
+    "keywords": ["KV Cache", "Inference", "VRAM", "Latency", "Autoregressive"]
+  },
+  {
+    "id": "llm_03",
+    "topic": "LLM",
+    "difficulty": "Middle",
+    "question": "Quantization (như INT8, INT4, GGUF) hoạt động thế nào khi triển khai LLM local trên GPU VRAM nhỏ?",
+    "expected_points": ["Giảm độ chính xác trọng số từ FP16/BF16 xuống INT8 hoặc 4-bit", "Giảm 2x đến 4x dung lượng VRAM và tăng băng thông đọc trọng số", "Đánh đổi một phần nhỏ perplexity/độ chính xác"],
+    "keywords": ["Quantization", "INT4", "INT8", "GGUF", "VRAM", "Ollama"]
+  },
+  {
+    "id": "llm_04",
+    "topic": "LLM",
+    "difficulty": "Middle",
+    "question": "LoRA (Low-Rank Adaptation) giúp tiết kiệm tài nguyên khi fine-tune LLM bằng cách nào?",
+    "expected_points": ["Đóng băng trọng số gốc W của mô hình", "Chèn hai ma trận hạng thấp A và B (r << d) vào các lớp attention", "Chỉ huấn luyện dưới 1% số tham số, dễ merge lại khi inference"],
+    "keywords": ["LoRA", "QLoRA", "Fine-tuning", "PEFT", "Low-Rank"]
+  },
+  {
+    "id": "agent_01",
+    "topic": "AI Agent",
+    "difficulty": "Junior",
+    "question": "Sự khác nhau giữa một Chatbot LLM thông thường và một AI Agent là gì?",
+    "expected_points": ["Chatbot chỉ nhận prompt và trả lời 1 lượt", "AI Agent có khả năng lập kế hoạch (Planning), gọi công cụ (Tool Calling), quan sát kết quả và lặp (ReAct loop)", "Có bộ nhớ (Memory) để duy trì trạng thái dài hạn"],
+    "keywords": ["AI Agent", "ReAct", "Tool Calling", "Planning", "Memory"]
+  },
+  {
+    "id": "agent_02",
+    "topic": "AI Agent",
+    "difficulty": "Middle",
+    "question": "Các loại bộ nhớ (Memory) phổ biến trong kiến trúc AI Agent là gì và khi nào dùng từng loại?",
+    "expected_points": ["Short-term memory (context window / lịch sử phiên)", "Episodic memory (lưu các sự kiện/trải nghiệm quá khứ)", "Semantic memory (tri thức, hồ sơ người dùng lưu dài hạn)"],
+    "keywords": ["Agent Memory", "Short-term", "Episodic", "Semantic", "Context Engineering"]
+  },
+  {
+    "id": "agent_03",
+    "topic": "AI Agent",
+    "difficulty": "Senior",
+    "question": "Khi xây dựng hệ Multi-Agent, những rủi ro phổ biến nào thường xảy ra và bạn kiểm soát chúng ra sao?",
+    "expected_points": ["Vòng lặp vô hạn giữa các agent", "Tăng độ trễ và chi phí token", "Suy giảm ngữ cảnh (Context Rot) khi truyền qua nhiều bước", "Cần giới hạn max iterations, structured output (Pydantic) và đánh giá từng bước"],
+    "keywords": ["Multi-Agent", "Context Rot", "Pydantic", "Structured Output", "Guardrails"]
+  },
+  {
+    "id": "audio_01",
+    "topic": "Speech & Audio",
+    "difficulty": "Middle",
+    "question": "Trong bài toán nhận dạng giọng nói (ASR) tiếng Việt pha thuật ngữ tiếng Anh (Code-Switching), tại sao mô hình Whisper thường nhận sai và cách khắc phục?",
+    "expected_points": ["Mô hình bị thiên lệch ngôn ngữ chính khi ép language=vi", "Từ mượn tiếng Anh bị phiên âm sang từ tiếng Việt gần âm", "Khắc phục bằng hotwords, initial_prompt, model lớn hơn (large-v3-turbo) và LLM Post-Correction theo ngữ cảnh"],
+    "keywords": ["ASR", "Whisper", "Code-Switching", "WER", "Post-Correction"]
+  },
+  {
+    "id": "audio_02",
+    "topic": "Speech & Audio",
+    "difficulty": "Middle",
+    "question": "Chỉ số WER (Word Error Rate) được tính như thế nào và vai trò của VAD trong pipeline Voice AI là gì?",
+    "expected_points": ["WER = (Substitutions + Deletions + Insertions) / Total Reference Words", "VAD (Voice Activity Detection) lọc khoảng lặng và nhiễu nền", "Giúp giảm ảo giác của Whisper và giảm độ trễ xử lý"],
+    "keywords": ["WER", "VAD", "Silero VAD", "ASR", "Voice AI"]
+  },
+  {
+    "id": "python_01",
+    "topic": "Python & Backend",
+    "difficulty": "Junior",
+    "question": "Sự khác nhau giữa Synchronous và Asynchronous (async/await) trong Python khi xây dựng API AI là gì?",
+    "expected_points": ["Sync chặn luồng (blocking) khi chờ I/O", "Async dùng event loop xử lý đồng thời nhiều tác vụ I/O-bound (gọi DB, mạng)", "Lưu ý tác vụ CPU-bound nặng cần chạy ở thread/process pool"],
+    "keywords": ["Python", "async", "await", "FastAPI", "I/O-bound"]
+  },
+  {
+    "id": "python_02",
+    "topic": "Python & Backend",
+    "difficulty": "Middle",
+    "question": "Redis thường được dùng làm gì trong các hệ thống AI/Backend thực tế?",
+    "expected_points": ["Caching kết quả truy vấn (semantic cache) để giảm độ trễ", "Lưu session/short-term memory cho chatbot", "Rate limiting và message queue (Pub/Sub, Streams)"],
+    "keywords": ["Redis", "Cache", "Session", "Latency", "Backend"]
+  },
+  {
+    "id": "python_03",
+    "topic": "Python & Backend",
+    "difficulty": "Middle",
+    "question": "Docker giải quyết vấn đề gì khi triển khai ứng dụng AI và sự khác nhau giữa Image và Container là gì?",
+    "expected_points": ["Đóng gói môi trường, thư viện, CUDA dependencies đồng nhất giữa dev và prod", "Image là bản thiết kế tĩnh (read-only template)", "Container là thực thể đang chạy (running instance) tạo từ Image"],
+    "keywords": ["Docker", "Container", "Image", "Deployment", "CUDA"]
+  },
+  {
+    "id": "ml_01",
+    "topic": "Machine Learning",
+    "difficulty": "Junior",
+    "question": "Overfitting là gì và bạn thường dùng những kỹ thuật nào để khắc phục Overfitting?",
+    "expected_points": ["Mô hình học thuộc nhiễu trên tập train nên kém trên tập test", "Khắc phục: thêm dữ liệu, regularization (L1/L2), dropout, early stopping, cross-validation"],
+    "keywords": ["Overfitting", "Regularization", "Dropout", "Cross-Validation", "Machine Learning"]
+  },
+  {
+    "id": "ml_02",
+    "topic": "Machine Learning",
+    "difficulty": "Middle",
+    "question": "Khi dữ liệu bị mất cân bằng nhãn (Imbalanced Dataset), tại sao không nên chỉ dùng Accuracy để đánh giá?",
+    "expected_points": ["Dự đoán toàn bộ lớp đa số vẫn đạt Accuracy rất cao", "Nên dùng Precision, Recall, F1-score, PR-AUC hoặc ROC-AUC", "Có thể xử lý bằng class weights, oversampling (SMOTE) hoặc focal loss"],
+    "keywords": ["Imbalanced", "F1-score", "Precision", "Recall", "ROC-AUC"]
+  },
+  {
+    "id": "prompt_01",
+    "topic": "Prompt Engineering",
+    "difficulty": "Junior",
+    "question": "Chain-of-Thought (CoT) Prompting là gì và khi nào nên sử dụng nó?",
+    "expected_points": ["Yêu cầu mô hình trình bày từng bước suy luận trước khi đưa ra đáp án cuối", "Cải thiện mạnh độ chính xác trên bài toán logic, toán học, phân tích nhiều bước", "Đánh đổi thêm số token sinh ra và độ trễ"],
+    "keywords": ["Prompt Engineering", "Chain-of-Thought", "CoT", "Reasoning", "Few-shot"]
+  }
+]
