@@ -1,23 +1,60 @@
 import json
+import os
 import time
 from dataclasses import dataclass, field
 import requests
 
 from src.agents.memory import InterviewMemory
 from src.config import OLLAMA_BASE_URL, OLLAMA_MODEL
+from src.rag.retriever import DEFAULT_QUESTION_BANK
 
-EVALUATOR_JSON_SYSTEM = """Bạn là Evaluator & Speech Coach Agent trong hệ thống phỏng vấn kỹ thuật IT.
-Nhiệm vụ: Đánh giá ứng viên dựa trên transcript và chỉ số giọng nói (Speech Metrics), trả về DUY NHẤT một đối tượng JSON hợp lệ theo cấu trúc:
+_BANK_EXPECTED_CACHE: dict[str, list[str]] | None = None
+
+
+def _get_expected_points_map(memory: InterviewMemory) -> dict[str, list[str]]:
+    global _BANK_EXPECTED_CACHE
+    if _BANK_EXPECTED_CACHE is None:
+        loaded: dict[str, list[str]] = {}
+        if os.path.isfile(DEFAULT_QUESTION_BANK):
+            try:
+                with open(DEFAULT_QUESTION_BANK, "r", encoding="utf-8") as f:
+                    for item in json.load(f):
+                        qid = str(item.get("id", "")).strip()
+                        pts = item.get("expected_points") or []
+                        if qid and isinstance(pts, list):
+                            loaded[qid] = [str(x).strip() for x in pts if str(x).strip()]
+            except Exception:
+                pass
+        _BANK_EXPECTED_CACHE = loaded
+
+    merged = dict(_BANK_EXPECTED_CACHE)
+    for q in memory.planned_questions:
+        if q.id and q.expected_points:
+            merged[q.id] = list(q.expected_points)
+    return merged
+
+
+EVALUATOR_JSON_SYSTEM = """Bạn là Senior Technical Evaluator & Speech Coach trong hệ thống phỏng vấn kỹ thuật IT.
+Nhiệm vụ: Đánh giá sâu dựa trên bằng chứng từ transcript, tiêu chí tham chiếu của từng câu hỏi (nếu có) và chỉ số giọng nói (nếu có audio). Trả về DUY NHẤT một đối tượng JSON hợp lệ theo cấu trúc:
 {
-  "technical_accuracy": {"score": 7.5, "comment": "Nhận xét ngắn gọn tiếng Việt"},
-  "technical_depth": {"score": 7.0, "comment": "Nhận xét ngắn gọn tiếng Việt"},
-  "problem_solving": {"score": 7.5, "comment": "Nhận xét ngắn gọn tiếng Việt"},
-  "communication_voice": {"score": 8.0, "comment": "Nhận xét tốc độ nói, khoảng lặng và từ đệm"},
-  "strengths": ["Điểm mạnh 1", "Điểm mạnh 2"],
-  "improvements": ["Điểm cần cải thiện 1", "Điểm cần cải thiện 2"],
-  "recommendations": ["Khuyến nghị học tập 1", "Khuyến nghị học tập 2"]
+  "technical_accuracy": {"score": 7.5, "comment": "Nêu rõ kỹ thuật ứng viên đúng/sai kèm dẫn chứng từ lượt trả lời"},
+  "technical_depth": {"score": 7.0, "comment": "Đánh giá mức độ hiểu cơ chế bên dưới, số liệu hoặc trade-off thực tế"},
+  "problem_solving": {"score": 7.5, "comment": "Đánh giá khả năng xử lý bottleneck, edge case, failure mode"},
+  "communication_voice": {"score": 8.0, "comment": "Đánh giá cấu trúc trình bày mạch lạc (và giọng nói nếu có audio)"},
+  "question_reviews": [
+    {"turn": 1, "topic": "Tên chủ đề", "covered": "Ý kỹ thuật cụ thể ứng viên đã nêu đúng", "missing": "Ý/trade-off/rủi ro cụ thể còn thiếu (hoặc 'Đã bao phủ tốt')"}
+  ],
+  "strengths": ["Điểm mạnh cụ thể gắn với công nghệ/ví dụ ứng viên đã nêu", "Điểm mạnh 2"],
+  "improvements": ["Lỗ hổng kỹ thuật cụ thể còn thiếu (kèm tên cơ chế/rủi ro)", "Lỗ hổng 2"],
+  "recommendations": ["Hành động học/thực hành cụ thể gắn với công nghệ/pattern rõ ràng", "Khuyến nghị 2"]
 }
-Điểm số nằm trong khoảng 0.0 đến 10.0. KHÔNG giải thích ngoài JSON."""
+Thang neo điểm (0.0 đến 10.0): 0-4 sai/lạc đề; 5-6.5 đúng ý cơ bản nhưng thiếu chiều sâu; 7-8.5 đúng kỹ thuật, có ví dụ hoặc số liệu thực tế; 9-10 chuyên sâu, phân tích rõ trade-off và định lượng.
+Quy tắc bắt buộc:
+1. Chỉ đánh giá nội dung ỨNG VIÊN trả lời; KHÔNG trừ điểm vì khái niệm hoặc nhận định sai do người phỏng vấn tự đưa ra.
+2. Đọc kỹ toàn bộ các lượt trả lời (kể cả thuật ngữ IT bị phiên âm tiếng Việt do ASR) và KHÔNG khuyên lặp lại kỹ thuật ứng viên đã nêu.
+3. CẤM viết nhận xét và khuyến nghị chung chung kiểu "cần đi sâu hơn", "tìm hiểu thêm phương pháp tối ưu"; mọi điểm yếu và khuyến nghị phải gọi đúng tên kỹ thuật/cơ chế/trade-off cụ thể.
+4. KHÔNG tự bịa thuật ngữ không có trong transcript. Nếu phiên phỏng vấn không có audio, KHÔNG nhận xét tốc độ nói, khoảng lặng hay từ đệm; chỉ chấm communication_voice theo độ rõ ràng và mạch lạc văn bản.
+5. KHÔNG giải thích ngoài JSON."""
 
 
 @dataclass
@@ -25,6 +62,14 @@ class CriterionScore:
     name: str
     score: float
     comment: str
+
+
+@dataclass
+class QuestionReview:
+    turn: int
+    topic: str
+    covered: str
+    missing: str
 
 
 @dataclass
@@ -37,6 +82,7 @@ class EvaluationResult:
     strengths: list[str] = field(default_factory=list)
     improvements: list[str] = field(default_factory=list)
     recommendations: list[str] = field(default_factory=list)
+    question_reviews: list[QuestionReview] = field(default_factory=list)
     avg_wpm: float = 0.0
     avg_pause_ratio: float = 0.0
     total_fillers: int = 0
@@ -99,6 +145,32 @@ def _parse_json_dict(raw: str) -> dict:
     raise ValueError("JSON đánh giá không hợp lệ.")
 
 
+def _parse_question_reviews(val) -> list[QuestionReview]:
+    if not isinstance(val, list):
+        return []
+    reviews: list[QuestionReview] = []
+    for idx, item in enumerate(val, 1):
+        if not isinstance(item, dict):
+            continue
+        try:
+            turn_num = int(item.get("turn", idx))
+        except (TypeError, ValueError):
+            turn_num = idx
+        topic = str(item.get("topic", "Tổng quan")).strip() or "Tổng quan"
+        covered = str(item.get("covered", "")).strip()
+        missing = str(item.get("missing", "")).strip()
+        if covered or missing:
+            reviews.append(
+                QuestionReview(
+                    turn=turn_num,
+                    topic=topic,
+                    covered=covered or "Chưa ghi nhận rõ.",
+                    missing=missing or "Không có lỗ hổng lớn.",
+                )
+            )
+    return reviews
+
+
 def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 0.0) -> EvaluationResult:
     """Chấm điểm cuối buổi theo Rubric 4 tiêu chí có cấu trúc (JSON deterministic)."""
     t0 = time.perf_counter()
@@ -118,18 +190,37 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
     avg_pause = round(sum(t.pause_ratio for t in turns) / len(turns), 3)
     total_fillers = sum(t.filler_count for t in turns)
     total_dur = round(sum(t.duration_sec for t in turns), 1)
+    has_voice = total_dur > 0.0
+    expected_map = _get_expected_points_map(memory)
 
     transcript_lines = []
     for idx, t in enumerate(turns, 1):
-        transcript_lines.append(
-            f"Lượt {idx}:\n- Câu hỏi: {t.question}\n- Trả lời: {t.answer_corrected}\n"
-            f"- Speech: {t.duration_sec}s, {t.wpm} WPM, khoảng lặng {t.pause_ratio*100:.1f}%, {t.filler_count} từ đệm"
+        voice_line = (
+            f"\n- Speech: {t.duration_sec}s, {t.wpm} WPM, khoảng lặng {t.pause_ratio*100:.1f}%, {t.filler_count} từ đệm"
+            if has_voice
+            else ""
         )
+        ref_pts = expected_map.get(t.question_id or "", [])
+        ref_line = (
+            f"\n- Tiêu chí tham chiếu của câu hỏi (chỉ để đối chiếu Đạt/Thiếu): {'; '.join(ref_pts)}"
+            if ref_pts
+            else ""
+        )
+        topic_tag = f" [{t.topic}]" if t.topic else ""
+        transcript_lines.append(
+            f"Lượt {idx}{topic_tag}:\n- Câu hỏi: {t.question}{ref_line}\n- Trả lời của ứng viên: {t.answer_corrected}{voice_line}"
+        )
+
+    voice_summary = (
+        f"Tổng hợp giọng nói: {len(turns)} lượt | Tổng thời lượng {total_dur}s | "
+        f"Tốc độ TB {avg_wpm} WPM | Khoảng lặng TB {avg_pause*100:.1f}% | Tổng từ đệm {total_fillers}"
+        if has_voice
+        else f"Chế độ: Nhập văn bản ({len(turns)} lượt, không có audio — chỉ chấm communication_voice theo độ mạch lạc văn bản, không nhận xét tốc độ nói/giọng nói)."
+    )
 
     user_prompt = (
         f"Vị trí phỏng vấn: {memory.role_topic}\n"
-        f"Tổng hợp giọng nói: {len(turns)} lượt | Tổng thời lượng {total_dur}s | "
-        f"Tốc độ TB {avg_wpm} WPM | Khoảng lặng TB {avg_pause*100:.1f}% | Tổng từ đệm {total_fillers}\n\n"
+        f"{voice_summary}\n\n"
         f"=== TRANSCRIPT ===\n" + "\n\n".join(transcript_lines)
     )
 
@@ -144,7 +235,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
                     {"role": "user", "content": user_prompt},
                 ],
                 "stream": False,
-                "options": {"temperature": temperature, "num_predict": 600},
+                "options": {"temperature": temperature, "num_predict": 900},
             },
             timeout=120,
         )
@@ -164,8 +255,9 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
             communication_voice=c4,
             overall_score=overall,
             strengths=_ensure_list(data.get("strengths"), ["Trả lời đúng trọng tâm cơ bản."]),
-            improvements=_ensure_list(data.get("improvements"), ["Cần đào sâu hơn ví dụ thực tế."]),
-            recommendations=_ensure_list(data.get("recommendations"), ["Ôn lại kiến trúc hệ thống và tối ưu độ trễ."]),
+            improvements=_ensure_list(data.get("improvements"), ["Cần bổ sung phân tích trade-off và failure mode cụ thể."]),
+            recommendations=_ensure_list(data.get("recommendations"), ["Thực hành thiết kế kịch bản xử lý lỗi và đo lường P95 latency."]),
+            question_reviews=_parse_question_reviews(data.get("question_reviews")),
             avg_wpm=avg_wpm,
             avg_pause_ratio=avg_pause,
             total_fillers=total_fillers,
@@ -216,20 +308,43 @@ def format_evaluation_markdown(res: EvaluationResult, role_topic: str) -> str:
     improvements = "\n".join(f"- {s}" for s in res.improvements)
     recs = "\n".join(f"- {s}" for s in res.recommendations)
 
+    metrics_summary = (
+        f"**Speech Metrics:** `{res.turn_count} lượt` | Tổng `{res.total_duration_sec}s` | "
+        f"Tốc độ TB `{res.avg_wpm} WPM` | Khoảng lặng TB `{res.avg_pause_ratio*100:.1f}%` | "
+        f"Tổng từ đệm `{res.total_fillers}`"
+        if res.total_duration_sec > 0.0
+        else f"**Chế độ:** `Nhập văn bản ({res.turn_count} lượt, không đo Speech Metrics)`"
+    )
+
+    review_section = ""
+    if res.question_reviews:
+        review_rows = "\n".join(
+            f"| Lượt {r.turn} ({r.topic}) | {r.covered} | {r.missing} |"
+            for r in res.question_reviews
+        )
+        review_section = (
+            f"\n### 2. Phân tích chi tiết theo từng lượt\n"
+            f"| Lượt / Chủ đề | Đã nêu được | Còn thiếu / Rủi ro |\n"
+            f"| :--- | :--- | :--- |\n"
+            f"{review_rows}\n"
+        )
+        sec_strengths, sec_improve, sec_recs = "3", "4", "5"
+    else:
+        sec_strengths, sec_improve, sec_recs = "2", "3", "4"
+
     return (
         f"## Báo cáo Đánh giá Phỏng vấn ({role_topic})\n"
         f"**Điểm tổng kết:** **`{res.overall_score}/10`** | "
-        f"**Speech Metrics:** `{res.turn_count} lượt` | Tổng `{res.total_duration_sec}s` | "
-        f"Tốc độ TB `{res.avg_wpm} WPM` | Khoảng lặng TB `{res.avg_pause_ratio*100:.1f}%` | "
-        f"Tổng từ đệm `{res.total_fillers}` *(Thời gian chấm: {res.latency_sec}s)*\n"
+        f"{metrics_summary} *(Thời gian chấm: {res.latency_sec}s)*\n"
         f"{warn}\n"
         f"### 1. Bảng điểm Rubric (thang 10)\n"
         f"| Tiêu chí | Điểm | Nhận xét |\n"
         f"| :--- | :---: | :--- |\n"
-        f"{rows}\n\n"
-        f"### 2. Điểm mạnh nổi bật\n{strengths}\n\n"
-        f"### 3. Điểm cần cải thiện\n{improvements}\n\n"
-        f"### 4. Khuyến nghị học tập tiếp theo\n{recs}\n"
+        f"{rows}\n"
+        f"{review_section}\n"
+        f"### {sec_strengths}. Điểm mạnh nổi bật\n{strengths}\n\n"
+        f"### {sec_improve}. Điểm cần cải thiện\n{improvements}\n\n"
+        f"### {sec_recs}. Khuyến nghị học tập tiếp theo\n{recs}\n"
     )
 
 

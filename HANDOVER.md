@@ -30,34 +30,32 @@
 
 ---
 
-## 3. Các chức năng ĐÃ HOÀN THIỆN (Giai đoạn 1 — MVP Audio 100% Local)
-1. **Giao diện phỏng vấn bằng giọng nói ([app.py](file:///home/huy-impossible/cs311-voice-interviewer/app.py)):**
-   * Ghi âm trực tiếp qua mic hoặc upload file audio.
-   * Chọn chế độ ngôn ngữ ASR: `Tự động (Việt + Anh)`, `Tiếng Việt (pha thuật ngữ Anh)`, `Tiếng Anh (English)`.
-   * Nút bật/tắt **Context-Aware ASR Post-Correction** và hiển thị song song `Raw ASR` vs `Post-Corrected ASR`.
-   * Hiển thị **Speech Metrics** (thời lượng, tốc độ nói WPM, số từ đệm) và **Latency từng khâu** (STT + Post-Corr + LLM + TTS).
-2. **Audio STT trên GPU ([src/audio/stt.py](file:///home/huy-impossible/cs311-voice-interviewer/src/audio/stt.py)):**
-   * Tự động nạp `libcublas.so.12` và `libcudnn.so.9` từ `.venv` bằng `ctypes` (không cần cấu hình `LD_LIBRARY_PATH` thủ công).
-   * Tích hợp Silero VAD (`vad_filter=True`), `beam_size=1`, `hotwords` kỹ thuật IT.
-   * Đo **Speech Metrics cơ bản:** thời lượng, WPM, đếm từ đệm tiếng Việt (*"à", "ờm", "kiểu như", "thì là"...*).
-3. **Context-Aware ASR Post-Correction ([src/audio/post_correction.py](file:///home/huy-impossible/cs311-voice-interviewer/src/audio/post_correction.py)):**
-   * Dùng `qwen2.5:3b` (temperature `0.0`, ~0.6s) + ngữ cảnh vị trí phỏng vấn & câu hỏi gần nhất để sửa lỗi nhận dạng thuật ngữ IT bị Việt hóa (VD: *"LRE"* -> *"RAG"*, *"sự án"* -> *"dự án"*).
-4. **Offline TTS + Code-Switching G2P Normalization ([src/audio/tts.py](file:///home/huy-impossible/cs311-voice-interviewer/src/audio/tts.py)):**
-   * Dùng Piper TTS offline với `--length_scale 1.18`, `--sentence_silence 0.35`, `--noise_scale 0.5` để tránh đè chữ.
-   * Có bảng ánh xạ phiên âm thuật ngữ IT (`IT_PRONUNCIATION_MAP`) 1-pass regex để đọc tự nhiên (`RAG` -> `rắc`, `AI Engineer` -> `ây ai en gi nia`, `Python` -> `pai thơn`...) thay vì đánh vần từng chữ cái.
-5. **Interviewer Agent cơ bản ([src/agents/interviewer.py](file:///home/huy-impossible/cs311-voice-interviewer/src/agents/interviewer.py)):**
-   * Gọi Ollama local (`http://localhost:11434/api/chat`), lưu lịch sử hội thoại, phản hồi ngắn gọn (3–5 câu, `num_predict=150`) tối ưu cho TTS.
+## 3. Các chức năng ĐÃ HOÀN THIỆN (Giai đoạn 1–4 — Full Pipeline 100% Local)
+1. **Giao diện phỏng vấn bằng giọng nói & dự phòng ([app.py](file:///home/ewik/Downloads/CS311/Interview-/app.py), [app_lan.py](file:///home/ewik/Downloads/CS311/Interview-/app_lan.py)):**
+   * Ghi âm trực tiếp qua mic, upload file audio, nhập văn bản dự phòng hoặc chọn audio mẫu khi mic lỗi.
+   * Hỗ trợ chạy qua mạng LAN bằng HTTPS tự ký (`app_lan.py`) để dùng micro từ điện thoại.
+   * Chọn chế độ ngôn ngữ ASR, bật/tắt **Context-Aware ASR Post-Correction**, hiển thị `Speech Metrics` (thời lượng, WPM, Pause Ratio, từ đệm) và `Latency` từng khâu.
+2. **Audio STT & Context-Aware Post-Correction ([src/audio/stt.py](file:///home/ewik/Downloads/CS311/Interview-/src/audio/stt.py), [src/audio/post_correction.py](file:///home/ewik/Downloads/CS311/Interview-/src/audio/post_correction.py)):**
+   * `faster-whisper` (`large-v3-turbo`, `int8`, tự động fallback CPU nếu không có CUDA), tích hợp Silero VAD và đo `Pause Ratio`.
+   * Post-Correction 2 tầng: chuẩn hóa phiên âm thuật ngữ IT theo ngữ cảnh + `qwen2.5:3b` few-shot có guard chống đổi đại từ, chèn prompt và hallucination.
+3. **Offline TTS + Code-Switching G2P Normalization ([src/audio/tts.py](file:///home/ewik/Downloads/CS311/Interview-/src/audio/tts.py)):**
+   * Piper TTS in-process cache trên CPU kèm bảng ánh xạ phiên âm thuật ngữ IT 1-pass regex.
+4. **Data & RAG 2.0 ([data/question_bank.json](file:///home/ewik/Downloads/CS311/Interview-/data/question_bank.json), [src/rag/retriever.py](file:///home/ewik/Downloads/CS311/Interview-/src/rag/retriever.py), [src/rag/document_loader.py](file:///home/ewik/Downloads/CS311/Interview-/src/rag/document_loader.py)):**
+   * Kho 80 câu hỏi kỹ thuật (7 chủ đề, 3 mức độ), upload PDF CV (`pypdf`) + JD.
+   * Hybrid Search (`BM25` + `paraphrase-multilingual-MiniLM-L12-v2` CPU) + `RRF` + Lightweight Lexical Reranker, hỗ trợ 3 chế độ `bm25`/`dense`/`hybrid` và `warmup()`.
+5. **Multi-Agent & Episodic Memory ([src/agents/](file:///home/ewik/Downloads/CS311/Interview-/src/agents/)):**
+   * 3 Agent tách biệt: `CV-JD Analyzer Agent`, `Interviewer Agent` (Short-term + Episodic Memory ghi nhận `notes_strengths`/`notes_gaps`), `Evaluator & Speech Coach Agent` (JSON Rubric 4 tiêu chí).
+6. **Kiểm thử & Benchmark ([tests/test_offline_suite.py](file:///home/ewik/Downloads/CS311/Interview-/tests/test_offline_suite.py), [benchmarks/run_benchmarks.py](file:///home/ewik/Downloads/CS311/Interview-/benchmarks/run_benchmarks.py)):**
+   * Bộ unit tests offline và script benchmark đầy đủ: ASR (15 câu / hỗ trợ `--manifest` audio thật + so sánh nhiều model), RAG 2.0 (Recall@5, MRR@5, warm latency), End-to-End Latency và Rubric 3 mức ứng viên (Tốt / Trung bình / Yếu).
 
 ---
 
-## 4. Các chức năng CẦN LÀM TIẾP (Lộ trình đến 28/12/2026)
+## 4. Việc còn lại (đến 28/12/2026)
 
-| Giai đoạn | Ngày mục tiêu | Việc cần làm |
-| :--- | :--- | :--- |
-| **Giai đoạn 2: Data & RAG 2.0** | 19–20/12 | Tạo bộ ~100 câu hỏi phỏng vấn chuẩn (1 mảng hẹp: *AI/ML* hoặc *Backend*). Thêm chức năng **Upload PDF CV & JD** (`pypdf`). Cài đặt **RAG 2.0** trong `src/rag/` (Hybrid Search: `rank_bm25` + `FAISS`/Sentence-Transformers local + Reranking) để chọn câu hỏi sát CV/JD và tự động trích từ khóa kỹ thuật nạp vào `hotwords` + `Post-Correction`. |
-| **Giai đoạn 3: Multi-Agent & Memory** | 21–24/12 | Tách rõ **3 Agent**: (1) `CV-JD Analyzer Agent` tìm skill gaps; (2) `Voice Interviewer Agent` kết hợp **InterviewMemory** (nhớ ý đã trả lời tốt/chưa tốt để hỏi xoáy follow-up); (3) `Evaluator & Speech Coach Agent` chấm điểm theo **Rubric chuẩn** (Technical Accuracy, Depth, Problem Solving, Communication) và xuất báo cáo góp ý cuối buổi. Bổ sung đo **Pause Ratio** (tỷ lệ khoảng lặng) từ timestamps của Whisper. |
-| **Giai đoạn 4: Evaluation (Cho báo cáo 50%)** | 25–26/12 | Thu âm 15–20 câu trả lời mẫu (Việt pha Anh + tiếng Anh) để đo định lượng: **(1) WER** của `base` vs `large-v3-turbo` vs `large-v3-turbo + Post-Correction`; **(2) End-to-End Latency**; **(3) Độ nhất quán chấm điểm Rubric**. |
-| **Giai đoạn 5: Đóng gói & Báo cáo** | 27–28/12 | Push GitHub sạch đẹp (`README.md`, `requirements.txt`), viết **cuốn báo cáo PDF**, làm **15–20 slide PPTX**, quay video backup demo 15 phút. |
+| Hạng mục | Việc cần làm |
+| :--- | :--- |
+| **Thu âm thật & Chạy lại Full Benchmark** | Thu âm 15–20 câu thật (tạo `manifest.json`), chạy `python -m benchmarks.run_benchmarks --manifest ... --asr-models small large-v3-turbo` khi bật `ollama serve` để cập nhật số liệu mới vào `benchmarks/results/`. |
+| **Đóng gói & Báo cáo cuối kỳ** | Hoàn thiện **cuốn báo cáo PDF (50% điểm)**, **15–20 slide PPTX**, quay **video backup demo 15 phút** và push GitHub. |
 
 ---
 

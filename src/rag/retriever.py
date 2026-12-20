@@ -15,11 +15,17 @@ KNOWN_TECH_TERMS = [
     "AI Engineer", "Machine Learning", "Deep Learning", "Prompt Engineering", "Context Engineering",
     "Hybrid Search", "Cross-Encoder", "Bi-Encoder", "Self-Attention", "Fine-tuning", "KV Cache",
     "Agent Memory", "Multi-Agent", "Code-Switching", "System Design", "Microservices",
-    "RAG", "RAG 2.0", "LLM", "NLP", "ASR", "STT", "TTS", "VAD", "WER", "BM25", "RRF",
-    "Python", "FastAPI", "PyTorch", "TensorFlow", "Docker", "Kubernetes", "Redis", "PostgreSQL",
-    "MongoDB", "SQL", "FAISS", "ChromaDB", "LangChain", "LangGraph", "Ollama", "Whisper", "Piper",
-    "Transformer", "LoRA", "QLoRA", "GGUF", "Quantization", "Reranker", "Chunking", "Embedding",
-    "Vector", "API", "REST", "gRPC", "Git", "Linux", "CUDA", "VRAM", "Async", "Chatbot", "Agent",
+    "FlashAttention", "PagedAttention", "Speculative Decoding", "GraphRAG", "Chain-of-Thought",
+    "Continuous Batching", "Semantic Cache", "Circuit Breaker", "Rate Limiting", "Metadata Filtering",
+    "Prompt Injection", "LLM-as-a-Judge", "A/B Testing", "Shadow Deployment", "Model Routing",
+    "RAG", "RAG 2.0", "RAGAS", "DeepEval", "LLM", "NLP", "ASR", "STT", "TTS", "VAD", "WER", "CER", "BM25", "RRF",
+    "Python", "FastAPI", "PyTorch", "TensorFlow", "Docker", "Kubernetes", "Redis", "PostgreSQL", "pgvector",
+    "MongoDB", "SQL", "SQLAlchemy", "Pytest", "FAISS", "ChromaDB", "Qdrant", "Milvus", "HNSW", "IVF",
+    "LangChain", "LangGraph", "Ollama", "Whisper", "Piper", "Kafka", "Celery", "Ray", "ONNX", "TensorRT",
+    "Transformer", "LoRA", "QLoRA", "GGUF", "AWQ", "GPTQ", "Quantization", "Reranker", "Chunking", "Embedding",
+    "Vector", "API", "REST", "gRPC", "SSE", "WebSocket", "Git", "Linux", "CUDA", "VRAM", "Async", "Chatbot",
+    "Agent", "ReAct", "Pydantic", "vLLM", "MCP", "HyDE", "RBAC", "MLOps", "ETL", "PII", "TTFT", "Guardrails",
+    "Observability",
 ]
 
 
@@ -69,7 +75,7 @@ def extract_tech_keywords(
 
 
 class HybridQuestionRetriever:
-    """RAG 2.0: Hybrid Search (BM25 + Dense Multilingual Embedding trên CPU) + RRF + Keyword Reranking."""
+    """RAG 2.0: Hybrid Search (BM25 + Dense Multilingual Embedding trên CPU) + RRF + Lightweight Lexical Reranker."""
 
     def __init__(self, bank_path: str = DEFAULT_QUESTION_BANK):
         with open(bank_path, "r", encoding="utf-8") as f:
@@ -105,23 +111,50 @@ class HybridQuestionRetriever:
             self._embedder = None
             self._doc_embeddings = None
 
+    def warmup(self) -> bool:
+        """Nạp sẵn model embedding và vector hóa kho câu hỏi trước khi đo độ trễ truy vấn."""
+        self._ensure_embeddings()
+        return self.dense_available and self._doc_embeddings is not None
+
     def retrieve(
         self,
         query: str,
         top_k: int = 5,
         exclude_ids: set[str] | None = None,
         rrf_k: int = 60,
+        mode: str = "hybrid",
     ) -> list[QuestionItem]:
+        """Truy xuất top-k câu hỏi theo chế độ: 'bm25' | 'dense' | 'hybrid' (RRF + Lightweight Lexical Reranker)."""
         if not self.items or top_k <= 0:
             return []
 
         exclude_ids = exclude_ids or set()
-        q_clean = (query or "").strip()
-        if not q_clean:
-            q_clean = "AI Engineer RAG LLM Python"
-
+        q_clean = (query or "").strip() or "AI Engineer RAG LLM Python"
         q_tokens = _tokenize(q_clean)
         q_token_set = set(q_tokens)
+        mode_norm = (mode or "hybrid").lower()
+
+        if mode_norm == "bm25":
+            bm25_scores = self.bm25.get_scores(q_tokens) if self.bm25 else np.zeros(len(self.items))
+            ranked = [
+                (int(idx), float(bm25_scores[idx]))
+                for idx in np.argsort(-bm25_scores)
+                if self.items[int(idx)].id not in exclude_ids
+            ]
+            return self._pack_results(ranked[:top_k])
+
+        if mode_norm == "dense":
+            self._ensure_embeddings()
+            if not (self.dense_available and self._embedder is not None and self._doc_embeddings is not None):
+                return self.retrieve(q_clean, top_k=top_k, exclude_ids=exclude_ids, rrf_k=rrf_k, mode="bm25")
+            q_emb = self._embedder.encode([q_clean], normalize_embeddings=True, show_progress_bar=False)[0]
+            dense_scores = np.dot(self._doc_embeddings, q_emb)
+            ranked = [
+                (int(idx), float(dense_scores[idx]))
+                for idx in np.argsort(-dense_scores)
+                if self.items[int(idx)].id not in exclude_ids
+            ]
+            return self._pack_results(ranked[:top_k])
 
         # 1. BM25 sparse ranking
         bm25_scores = self.bm25.get_scores(q_tokens) if self.bm25 else np.zeros(len(self.items))
@@ -140,8 +173,8 @@ class HybridQuestionRetriever:
             for rank, idx in enumerate(dense_ranks):
                 rrf_scores[int(idx)] = rrf_scores.get(int(idx), 0.0) + 1.0 / (rrf_k + rank + 1)
 
-        # 3. Lightweight Reranking trên top candidates (RRF + exact keyword overlap boost)
-        cand_limit = min(len(self.items), max(top_k * 3, 15))
+        # 3. Lightweight Lexical Reranker trên top candidates (RRF + exact keyword overlap boost)
+        cand_limit = min(len(self.items), max(top_k * 3, 20))
         top_candidates = sorted(rrf_scores.keys(), key=lambda i: rrf_scores[i], reverse=True)[:cand_limit]
 
         reranked: list[tuple[int, float]] = []
@@ -156,9 +189,11 @@ class HybridQuestionRetriever:
             reranked.append((idx, final_score))
 
         reranked.sort(key=lambda pair: pair[1], reverse=True)
+        return self._pack_results(reranked[:top_k])
 
+    def _pack_results(self, ranked_pairs: list[tuple[int, float]]) -> list[QuestionItem]:
         results: list[QuestionItem] = []
-        for idx, score in reranked[:top_k]:
+        for idx, score in ranked_pairs:
             item = self.items[idx]
             results.append(
                 QuestionItem(

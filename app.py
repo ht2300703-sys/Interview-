@@ -1,3 +1,5 @@
+import glob
+import os
 from typing import Any
 import gradio as gr
 
@@ -7,11 +9,13 @@ from src.agents.interviewer import InterviewerAgent, OllamaConnectionError
 from src.audio.post_correction import correct_asr_text_detailed
 from src.audio.stt import transcribe_audio
 from src.audio.tts import text_to_speech
+from src.config import BASE_DIR
 from src.rag.document_loader import PDFExtractionError, extract_text_from_pdf
 from src.rag.retriever import HybridQuestionRetriever
 
 DEFAULT_ROLE = "AI Engineer (RAG, LLM, Python, Docker, Redis)"
 retriever = HybridQuestionRetriever()
+SAMPLE_AUDIO_FILES = sorted(glob.glob(os.path.join(BASE_DIR, "data", "test_audio", "*.wav")))
 
 LANG_MAP = {
     "Tự động (Việt + Anh)": None,
@@ -87,13 +91,17 @@ def start_interview(
             if analysis.used_fallback
             else ""
         )
-        rag_mode = "BM25 + Multilingual Dense (CPU) + RRF + Rerank" if retriever.dense_available else "BM25-only (offline fallback)"
+        rag_mode = (
+            "BM25 + Multilingual Dense (CPU) + RRF + Lightweight Lexical Reranker"
+            if retriever.dense_available
+            else "BM25-only (offline fallback)"
+        )
         analysis_md = (
             f"### Kết quả CV-JD Analyzer Agent{fallback_banner}\n"
             f"- **Tóm tắt:** {analysis.candidate_summary}\n"
             f"- **Skill Gaps cần hỏi sâu:** {', '.join(analysis.skill_gaps) or 'Chưa xác định'}\n"
             f"- **Tech Keywords (tự động nạp vào Whisper Hotwords & Post-Correction):** `{keywords_str}`\n\n"
-            f"### Top câu hỏi truy xuất từ RAG 2.0 ({rag_mode} — đã nạp {len(planned_qs)} câu)\n"
+            f"### Top câu hỏi truy xuất từ RAG 2.0 ({rag_mode} — đã nạp {len(planned_qs)}/{len(retriever.items)} câu)\n"
             f"{q_list_md}"
         )
 
@@ -102,6 +110,8 @@ def start_interview(
             "Mình đã xem qua hồ sơ của bạn. Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân "
             "và một dự án kỹ thuật bạn tâm đắc nhất nhé."
         )
+        new_agent.add_assistant_message(greeting)
+
         tts_path = None
         status_msg = "✅ Đã phân tích CV/JD, truy xuất RAG 2.0 và bắt đầu phiên phỏng vấn!"
         if analysis.used_fallback:
@@ -159,7 +169,7 @@ def process_voice_turn(
             history,
             None,
             None,
-            "⚠️ Chưa có file ghi âm. Hãy bấm ghi âm, nói xong bấm **Stop**, rồi bấm **Gửi câu trả lời**.",
+            "⚠️ Chưa có file ghi âm. Hãy bấm ghi âm, nói xong bấm **Stop**, hoặc dùng khung nhập văn bản dự phòng bên dưới.",
             agent,
         )
 
@@ -188,9 +198,13 @@ def process_voice_turn(
             )
             final_text, corr_latency = corr_res.text, corr_res.latency_sec
             if corr_res.used_fallback:
-                corr_warn = f"\n> ⚠️ **Post-Correction dự phòng (`{corr_res.reason}`):** giữ nguyên bản Raw ASR.\n"
+                corr_warn = f"\n> ⚠️ **Post-Correction guard (`{corr_res.reason}`):** giữ bản an toàn không bị viết lại.\n"
         else:
             final_text, corr_latency = stt_res.text, 0.0
+
+        # Lưu snapshot câu hỏi ĐANG trả lời TRƯỚC khi agent.respond() chuyển sang câu hỏi kế tiếp
+        answered_q = agent.memory.current_question
+        answered_is_followup = agent.memory.current_followups > 0
 
         # Atomic turn ordering: gọi agent.respond() TRƯỚC khi record_turn để lỗi Ollama không làm hỏng memory
         reply_text, llm_latency = agent.respond(final_text)
@@ -203,6 +217,8 @@ def process_voice_turn(
             filler_count=stt_res.filler_count,
             duration_sec=stt_res.duration_sec,
             pause_ratio=stt_res.pause_ratio,
+            is_followup=answered_is_followup,
+            answered_question=answered_q,
         )
 
         tts_audio_path = None
@@ -239,6 +255,67 @@ def process_voice_turn(
         return history, None, audio_path, f"❌ {ollama_err}", agent
     except Exception as e:
         return history, None, audio_path, f"❌ Lỗi xử lý: `{type(e).__name__}: {e}`", agent
+
+
+def process_text_turn(
+    text_answer: str,
+    chat_history: list | None,
+    role_topic: str,
+    agent_state: InterviewerAgent | None,
+):
+    """Chế độ nhập văn bản dự phòng khi micro lỗi hoặc demo không có mic."""
+    history = _normalize_chat_history(chat_history)
+    role_clean = (role_topic or "").strip() or DEFAULT_ROLE
+    agent = agent_state if isinstance(agent_state, InterviewerAgent) else InterviewerAgent(role_topic=role_clean)
+
+    cleaned = (text_answer or "").strip()
+    if not cleaned:
+        return history, None, "", "⚠️ Hãy nhập nội dung câu trả lời trước khi gửi.", agent
+
+    try:
+        last_q = ""
+        if history and history[-1].get("role") == "assistant":
+            last_q = _extract_message_text(history[-1].get("content", ""))
+
+        answered_q = agent.memory.current_question
+        answered_is_followup = agent.memory.current_followups > 0
+        reply_text, llm_latency = agent.respond(cleaned)
+
+        agent.record_turn(
+            question=last_q,
+            answer_raw=cleaned,
+            answer_corrected=cleaned,
+            wpm=0.0,
+            filler_count=0,
+            duration_sec=0.0,
+            pause_ratio=0.0,
+            is_followup=answered_is_followup,
+            answered_question=answered_q,
+        )
+
+        tts_audio_path = None
+        tts_latency = 0.0
+        tts_warn = ""
+        try:
+            tts_audio_path, tts_latency = text_to_speech(reply_text)
+        except Exception as tts_err:
+            tts_warn = f"\n> ⚠️ **Cảnh báo TTS:** Không tổng hợp được giọng nói ({tts_err}).\n"
+
+        total_latency = round(llm_latency + tts_latency, 2)
+        metrics_md = (
+            f"**Chế độ văn bản dự phòng:** `{cleaned}`\n\n{tts_warn}"
+            f"**Latency:** LLM `{llm_latency}s` + TTS `{tts_latency}s` = **Tổng `{total_latency}s`**"
+        )
+        updated_history = history + [
+            {"role": "user", "content": cleaned},
+            {"role": "assistant", "content": reply_text},
+        ]
+        return updated_history, tts_audio_path, "", metrics_md, agent
+
+    except OllamaConnectionError as ollama_err:
+        return history, None, text_answer, f"❌ {ollama_err}", agent
+    except Exception as e:
+        return history, None, text_answer, f"❌ Lỗi xử lý: `{type(e).__name__}: {e}`", agent
 
 
 def finish_and_evaluate(agent_state: InterviewerAgent | None) -> str:
@@ -280,7 +357,7 @@ with gr.Blocks(title="CS311 Voice Multi-Agent Technical Interviewer (100% Local)
             reset_btn = gr.Button("Phiên mới / Reset", variant="secondary", scale=1)
         analysis_box = gr.Markdown("")
 
-    gr.Markdown("### 2. Phỏng vấn bằng Giọng nói (Whisper large-v3-turbo GPU + Ollama + Piper TTS)")
+    gr.Markdown("### 2. Phỏng vấn bằng Giọng nói (Faster-Whisper + Ollama + Piper TTS)")
     with gr.Row():
         lang_radio = gr.Radio(
             choices=list(LANG_MAP.keys()),
@@ -289,8 +366,8 @@ with gr.Blocks(title="CS311 Voice Multi-Agent Technical Interviewer (100% Local)
             scale=2,
         )
         post_corr_chk = gr.Checkbox(
-            value=False,
-            label="Bật LLM Post-Correction (chính xác hơn nhưng thêm ~0.8s)",
+            value=True,
+            label="Bật Context-Aware ASR Post-Correction (Phonetic Map + LLM Guard)",
             scale=1,
         )
 
@@ -299,13 +376,28 @@ with gr.Blocks(title="CS311 Voice Multi-Agent Technical Interviewer (100% Local)
         mic_input = gr.Audio(
             sources=["microphone", "upload"],
             type="filepath",
-            label="Ghi âm câu trả lời (bấm Stop sẽ TỰ ĐỘNG gửi ngay)",
+            label="Ghi âm hoặc Upload file audio câu trả lời (Stop tự động gửi)",
         )
         ai_audio = gr.Audio(label="Giọng nói AI Interviewer", autoplay=True)
 
     with gr.Row():
-        submit_btn = gr.Button("Gửi câu trả lời giọng nói", variant="primary", scale=2)
+        submit_btn = gr.Button("Gửi file audio đã upload / ghi âm", variant="primary", scale=2)
         eval_btn = gr.Button("Kết thúc & Chấm điểm Rubric", variant="secondary", scale=1)
+
+    with gr.Accordion("Phương án dự phòng khi mic lỗi (Nhập văn bản hoặc chọn audio mẫu)", open=False):
+        with gr.Row():
+            text_fallback_input = gr.Textbox(
+                label="Nhập câu trả lời bằng văn bản",
+                placeholder="Ví dụ: Em dùng Hybrid Search kết hợp BM25 và Dense Vector với RRF để tăng Recall...",
+                scale=4,
+            )
+            text_submit_btn = gr.Button("Gửi văn bản", variant="secondary", scale=1)
+        if SAMPLE_AUDIO_FILES:
+            gr.Examples(
+                examples=[[p] for p in SAMPLE_AUDIO_FILES[:3]],
+                inputs=[mic_input],
+                label="Hoặc bấm chọn 1 file audio mẫu có sẵn rồi bấm 'Gửi file audio đã upload / ghi âm'",
+            )
 
     metrics_box = gr.Markdown("Sẵn sàng đo Speech Metrics, ASR Post-Correction & Latency...")
     report_box = gr.Markdown("")
@@ -329,6 +421,16 @@ with gr.Blocks(title="CS311 Voice Multi-Agent Technical Interviewer (100% Local)
         process_voice_turn,
         inputs=[mic_input, chatbot, lang_radio, post_corr_chk, keywords_state, role_input, agent_state],
         outputs=[chatbot, ai_audio, mic_input, metrics_box, agent_state],
+    )
+    text_submit_btn.click(
+        process_text_turn,
+        inputs=[text_fallback_input, chatbot, role_input, agent_state],
+        outputs=[chatbot, ai_audio, text_fallback_input, metrics_box, agent_state],
+    )
+    text_fallback_input.submit(
+        process_text_turn,
+        inputs=[text_fallback_input, chatbot, role_input, agent_state],
+        outputs=[chatbot, ai_audio, text_fallback_input, metrics_box, agent_state],
     )
     eval_btn.click(finish_and_evaluate, inputs=[agent_state], outputs=[report_box])
 

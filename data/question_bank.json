@@ -40,6 +40,78 @@
     "keywords": ["Evaluation", "RAGAS", "Faithfulness", "Recall@K", "MRR"]
   },
   {
+    "id": "rag_06",
+    "topic": "RAG",
+    "difficulty": "Junior",
+    "question": "Embedding vector là gì và tại sao Cosine Similarity thường được ưu tiên hơn khoảng cách Euclid khi tìm kiếm văn bản?",
+    "expected_points": ["Biểu diễn văn bản thành vector số thực trong không gian ngữ nghĩa", "Cosine Similarity đo góc giữa hai vector nên không bị ảnh hưởng bởi độ dài văn bản", "Khi vector đã chuẩn hóa L2 thì Cosine tương đương tích vô hướng (dot product)"],
+    "keywords": ["Embedding", "Cosine Similarity", "Vector", "Dot Product", "Normalization"]
+  },
+  {
+    "id": "rag_07",
+    "topic": "RAG",
+    "difficulty": "Junior",
+    "question": "Sự khác nhau giữa thuật toán tìm kiếm chính xác (Flat Index) và tìm kiếm gần đúng (ANN như HNSW, IVF) trong FAISS là gì?",
+    "expected_points": ["Flat so sánh toàn bộ vector nên chính xác 100% nhưng chậm khi dữ liệu lớn", "HNSW dùng đồ thị phân tầng giúp truy vấn rất nhanh nhưng tốn RAM", "IVF phân cụm trước bằng k-means để giảm không gian tìm kiếm, đánh đổi nhẹ Recall"],
+    "keywords": ["FAISS", "ANN", "HNSW", "IVF", "Vector Database"]
+  },
+  {
+    "id": "rag_08",
+    "topic": "RAG",
+    "difficulty": "Middle",
+    "question": "Thuật toán Reciprocal Rank Fusion (RRF) hoạt động như thế nào và vì sao RRF tốt hơn việc cộng điểm trực tiếp giữa BM25 và Dense?",
+    "expected_points": ["Tính điểm theo thứ hạng 1 / (k + rank) từ từng danh sách truy xuất", "Điểm BM25 và Cosine nằm trên thang đo khác nhau nên khó cộng trực tiếp", "RRF không cần chuẩn hóa điểm và ít nhạy với ngoại lệ"],
+    "keywords": ["RRF", "BM25", "Hybrid Search", "Ranking", "RAG 2.0"]
+  },
+  {
+    "id": "rag_09",
+    "topic": "RAG",
+    "difficulty": "Middle",
+    "question": "Query Rewriting và HyDE (Hypothetical Document Embeddings) giúp cải thiện bước Retrieval trong RAG 2.0 như thế nào?",
+    "expected_points": ["Query Rewriting viết lại câu hỏi mơ hồ hoặc tách đa câu hỏi thành truy vấn rõ ràng", "HyDE nhờ LLM sinh đoạn trả lời giả định rồi embed đoạn đó để khớp không gian tài liệu", "Tăng Recall nhưng tốn thêm 1 lượt gọi LLM và tăng latency"],
+    "keywords": ["Query Rewriting", "HyDE", "RAG 2.0", "Retrieval", "Recall"]
+  },
+  {
+    "id": "rag_10",
+    "topic": "RAG",
+    "difficulty": "Middle",
+    "question": "Metadata Filtering trong Vector Database là gì và khác nhau thế nào giữa Pre-filtering và Post-filtering?",
+    "expected_points": ["Lọc tài liệu theo thuộc tính như ngày tháng, phòng ban, quyền truy cập", "Pre-filtering lọc trước khi tìm vector giúp chính xác nhưng cần index hỗ trợ", "Post-filtering tìm top-K rồi mới lọc nên có nguy cơ trả về ít hơn K kết quả"],
+    "keywords": ["Metadata Filtering", "Vector Database", "Pre-filtering", "Post-filtering", "ChromaDB"]
+  },
+  {
+    "id": "rag_11",
+    "topic": "RAG",
+    "difficulty": "Middle",
+    "question": "Làm sao giảm hiện tượng Lost-in-the-Middle khi đưa nhiều chunk truy xuất vào prompt của LLM?",
+    "expected_points": ["LLM thường chú ý tốt ở đầu và cuối ngữ cảnh, kém ở giữa", "Sắp xếp lại chunk quan trọng nhất ở đầu và cuối prompt", "Giới hạn số lượng top-K sau reranker và nén ngữ cảnh (contextual compression)"],
+    "keywords": ["Lost-in-the-Middle", "Reranker", "Context Window", "Chunking", "RAG"]
+  },
+  {
+    "id": "rag_12",
+    "topic": "RAG",
+    "difficulty": "Senior",
+    "question": "GraphRAG khác gì với Vector RAG truyền thống và phù hợp cho loại câu hỏi nào?",
+    "expected_points": ["Xây dựng đồ thị tri thức (thực thể, quan hệ, cộng đồng) thay vì chỉ chunk phẳng", "Mạnh với câu hỏi tổng hợp đa bước (multi-hop) hoặc tóm tắt toàn bộ tập tài liệu", "Chi phí xây dựng đồ thị và cập nhật cao hơn nhiều so với Vector RAG"],
+    "keywords": ["GraphRAG", "Knowledge Graph", "Multi-hop", "RAG", "Entity Extraction"]
+  },
+  {
+    "id": "rag_13",
+    "topic": "RAG",
+    "difficulty": "Senior",
+    "question": "Nếu hệ thống RAG trả lời sai dù đã tìm đúng tài liệu chứa đáp án, bạn sẽ debug những nguyên nhân nào?",
+    "expected_points": ["Kiểm tra chunk bị cắt mất thông tin quan trọng ở rìa", "Kiểm tra prompt hướng dẫn bám sát ngữ cảnh và trích dẫn", "Kiểm tra nhiễu từ các chunk không liên quan trong top-K hoặc năng lực suy luận của LLM"],
+    "keywords": ["RAG", "Debugging", "Faithfulness", "Hallucination", "Context Precision"]
+  },
+  {
+    "id": "rag_14",
+    "topic": "RAG",
+    "difficulty": "Senior",
+    "question": "Cách xử lý bài toán phân quyền truy cập tài liệu (Access Control / RBAC) trong hệ thống RAG doanh nghiệp là gì?",
+    "expected_points": ["Gắn danh sách quyền/vai trò vào metadata của từng chunk khi ingest", "Áp dụng Pre-filtering bắt buộc theo user_id/role trước khi trả chunk cho LLM", "Đồng bộ quyền khi tài liệu thay đổi để tránh rò rỉ dữ liệu"],
+    "keywords": ["RBAC", "Security", "Metadata Filtering", "RAG", "Enterprise"]
+  },
+  {
     "id": "llm_01",
     "topic": "LLM",
     "difficulty": "Junior",
@@ -72,6 +144,86 @@
     "keywords": ["LoRA", "QLoRA", "Fine-tuning", "PEFT", "Low-Rank"]
   },
   {
+    "id": "llm_05",
+    "topic": "LLM",
+    "difficulty": "Junior",
+    "question": "Tokenization (như BPE) là gì và tại sao tiếng Việt thường tốn nhiều token hơn tiếng Anh trên các LLM phổ biến?",
+    "expected_points": ["Tách văn bản thành các đơn vị con (subword) dựa trên tần suất xuất hiện", "Từ điển huấn luyện nghiêng về tiếng Anh nên từ tiếng Việt có dấu bị tách thành nhiều mảnh nhỏ", "Tốn nhiều token hơn làm tăng chi phí, tăng latency và giảm độ dài ngữ cảnh hiệu dụng"],
+    "keywords": ["Tokenization", "BPE", "Token", "Context Window", "LLM"]
+  },
+  {
+    "id": "llm_06",
+    "topic": "LLM",
+    "difficulty": "Junior",
+    "question": "Các tham số decoding như Temperature, Top-k và Top-p (Nucleus Sampling) ảnh hưởng thế nào đến đầu ra của LLM?",
+    "expected_points": ["Temperature=0 gần như chọn greedy token xác suất cao nhất, ổn định cho JSON/code", "Temperature cao làm phẳng phân phối xác suất giúp câu trả lời đa dạng hơn nhưng dễ lạc đề", "Top-p chỉ lấy mẫu trong tập nhỏ nhất có tổng xác suất >= p để cắt đuôi nhiễu"],
+    "keywords": ["Temperature", "Top-p", "Top-k", "Decoding", "LLM"]
+  },
+  {
+    "id": "llm_07",
+    "topic": "LLM",
+    "difficulty": "Junior",
+    "question": "Sự khác nhau giữa giai đoạn Pre-training, Supervised Fine-Tuning (SFT) và Alignment (RLHF/DPO) của LLM là gì?",
+    "expected_points": ["Pre-training dự đoán token tiếp theo trên kho dữ liệu khổng lồ để học tri thức ngôn ngữ", "SFT dạy mô hình tuân theo chỉ dẫn dạng hỏi-đáp", "RLHF/DPO căn chỉnh phản hồi theo sở thích, độ an toàn và hữu ích của con người"],
+    "keywords": ["Pre-training", "SFT", "RLHF", "DPO", "Alignment"]
+  },
+  {
+    "id": "llm_08",
+    "topic": "LLM",
+    "difficulty": "Middle",
+    "question": "QLoRA khác gì với LoRA thông thường và kỹ thuật NF4 đóng vai trò gì?",
+    "expected_points": ["QLoRA lượng tử hóa mô hình nền xuống 4-bit (NormalFloat4 - NF4) trước khi gắn adapter LoRA", "Kết hợp double quantization và paged optimizers để tránh tràn VRAM", "Cho phép fine-tune model 7B–70B trên GPU đơn dung lượng nhỏ"],
+    "keywords": ["QLoRA", "LoRA", "NF4", "Quantization", "Fine-tuning"]
+  },
+  {
+    "id": "llm_09",
+    "topic": "LLM",
+    "difficulty": "Middle",
+    "question": "Tại sao Positional Encoding (như RoPE) lại bắt buộc trong kiến trúc Transformer?",
+    "expected_points": ["Self-Attention có tính bất biến hoán vị, tự nó không biết thứ tự các token", "RoPE (Rotary Positional Embedding) mã hóa vị trí tương đối bằng phép xoay vector Q, K", "Giúp mô hình mở rộng độ dài ngữ cảnh tốt hơn positional embedding tuyệt đối"],
+    "keywords": ["RoPE", "Positional Encoding", "Transformer", "Self-Attention", "Context Length"]
+  },
+  {
+    "id": "llm_10",
+    "topic": "LLM",
+    "difficulty": "Middle",
+    "question": "Sự khác nhau giữa giai đoạn Prefill và Decode trong inference LLM là gì? Khâu nào bị giới hạn bởi Compute, khâu nào bởi Memory Bandwidth?",
+    "expected_points": ["Prefill xử lý song song toàn bộ prompt đầu vào nên thường Compute-bound (quyết định TTFT)", "Decode sinh từng token một tuần tự, phải đọc lại toàn bộ trọng số và KV Cache nên Memory-bandwidth-bound", "Tối ưu bằng Continuous Batching, FlashAttention và Quantization"],
+    "keywords": ["Prefill", "Decode", "TTFT", "KV Cache", "Inference"]
+  },
+  {
+    "id": "llm_11",
+    "topic": "LLM",
+    "difficulty": "Senior",
+    "question": "FlashAttention tối ưu tốc độ và bộ nhớ cho Self-Attention bằng nguyên lý gì mà không làm xấp xỉ kết quả?",
+    "expected_points": ["Tránh ghi ma trận attention N×N trung gian ra bộ nhớ HBM chậm của GPU", "Chia khối (tiling) để tính softmax trực tuyến ngay trên SRAM siêu nhanh", "Giảm bộ nhớ từ O(N^2) xuống O(N) và giữ nguyên kết quả chính xác"],
+    "keywords": ["FlashAttention", "Self-Attention", "SRAM", "HBM", "GPU"]
+  },
+  {
+    "id": "llm_12",
+    "topic": "LLM",
+    "difficulty": "Senior",
+    "question": "Grouped-Query Attention (GQA) và PagedAttention (trong vLLM) giải quyết nút thắt nào khi phục vụ nhiều người dùng đồng thời?",
+    "expected_points": ["GQA chia sẻ chung đầu Key/Value giữa nhiều đầu Query để giảm mạnh dung lượng KV Cache", "PagedAttention chia KV Cache thành các trang (blocks) không cần liên tục, tránh phân mảnh bộ nhớ", "Tăng thông lượng (throughput) và số request đồng thời trên cùng GPU"],
+    "keywords": ["GQA", "PagedAttention", "vLLM", "KV Cache", "Throughput"]
+  },
+  {
+    "id": "llm_13",
+    "topic": "LLM",
+    "difficulty": "Senior",
+    "question": "Speculative Decoding tăng tốc sinh token của LLM lớn bằng cách nào mà vẫn giữ nguyên phân phối xác suất đầu ra?",
+    "expected_points": ["Dùng một mô hình nháp (draft model) nhỏ chạy nhanh để đề xuất nhiều token liên tiếp", "Mô hình lớn xác minh song song cả chuỗi token nháp trong 1 lượt forward", "Chấp nhận các token khớp phân phối, giảm số lần chạy decode tuần tự"],
+    "keywords": ["Speculative Decoding", "Latency", "Inference", "Draft Model", "LLM"]
+  },
+  {
+    "id": "llm_14",
+    "topic": "LLM",
+    "difficulty": "Senior",
+    "question": "Kiến trúc Mixture-of-Experts (MoE) trong LLM hoạt động thế nào và ưu nhược điểm khi triển khai local là gì?",
+    "expected_points": ["Mỗi token chỉ kích hoạt một tập con các mạng FFN (experts) thông qua bộ định tuyến (router)", "Tăng tổng số tham số và năng lực nhưng giữ chi phí tính toán FLOPs mỗi token thấp", "Nhược điểm khi chạy local là vẫn phải nạp toàn bộ trọng số các experts vào RAM/VRAM"],
+    "keywords": ["MoE", "Mixture-of-Experts", "Router", "VRAM", "LLM"]
+  },
+  {
     "id": "agent_01",
     "topic": "AI Agent",
     "difficulty": "Junior",
@@ -96,20 +248,236 @@
     "keywords": ["Multi-Agent", "Context Rot", "Pydantic", "Structured Output", "Guardrails"]
   },
   {
-    "id": "audio_01",
-    "topic": "Speech & Audio",
-    "difficulty": "Middle",
-    "question": "Trong bài toán nhận dạng giọng nói (ASR) tiếng Việt pha thuật ngữ tiếng Anh (Code-Switching), tại sao mô hình Whisper thường nhận sai và cách khắc phục?",
-    "expected_points": ["Mô hình bị thiên lệch ngôn ngữ chính khi ép language=vi", "Từ mượn tiếng Anh bị phiên âm sang từ tiếng Việt gần âm", "Khắc phục bằng hotwords, initial_prompt, model lớn hơn (large-v3-turbo) và LLM Post-Correction theo ngữ cảnh"],
-    "keywords": ["ASR", "Whisper", "Code-Switching", "WER", "Post-Correction"]
+    "id": "agent_04",
+    "topic": "AI Agent",
+    "difficulty": "Junior",
+    "question": "Cơ chế Function Calling / Tool Calling trong LLM hoạt động qua những bước nào?",
+    "expected_points": ["Định nghĩa schema (tên hàm, mô tả, tham số JSON) trong prompt/API", "LLM trả về JSON chỉ định tên tool và đối số thay vì tự thực thi", "Ứng dụng chạy hàm thật rồi gửi kết quả (tool observation) ngược lại cho LLM tổng hợp"],
+    "keywords": ["Tool Calling", "Function Calling", "JSON Schema", "AI Agent", "LLM"]
   },
   {
-    "id": "audio_02",
-    "topic": "Speech & Audio",
+    "id": "agent_05",
+    "topic": "AI Agent",
+    "difficulty": "Junior",
+    "question": "Mẫu thiết kế ReAct (Reason + Act) trong AI Agent là gì và vì sao nó hiệu quả hơn gọi tool mù quáng?",
+    "expected_points": ["Kết hợp bước suy luận (Thought), hành động (Action/Tool) và quan sát (Observation) theo vòng lặp", "Bước Thought giúp mô hình phân rã mục tiêu và tự sửa khi tool trả kết quả thiếu hoặc lỗi", "Dễ theo dõi trace để debug hành vi Agent"],
+    "keywords": ["ReAct", "Reasoning", "AI Agent", "Tool Calling", "Trace"]
+  },
+  {
+    "id": "agent_06",
+    "topic": "AI Agent",
     "difficulty": "Middle",
-    "question": "Chỉ số WER (Word Error Rate) được tính như thế nào và vai trò của VAD trong pipeline Voice AI là gì?",
-    "expected_points": ["WER = (Substitutions + Deletions + Insertions) / Total Reference Words", "VAD (Voice Activity Detection) lọc khoảng lặng và nhiễu nền", "Giúp giảm ảo giác của Whisper và giảm độ trễ xử lý"],
-    "keywords": ["WER", "VAD", "Silero VAD", "ASR", "Voice AI"]
+    "question": "Khi nào nên dùng kiến trúc Workflow xác định (Pipeline/Router) thay vì để Agent tự chủ hoàn toàn?",
+    "expected_points": ["Khi luồng nghiệp vụ đã rõ ràng, yêu cầu độ ổn định cao và độ trễ thấp", "Agent tự chủ tốn nhiều lượt gọi LLM, khó dự đoán chi phí và dễ sai hướng với model nhỏ", "Thường kết hợp workflow cố định ở khung lớn và agent cục bộ ở bước cần linh hoạt"],
+    "keywords": ["Workflow", "Router", "AI Agent", "Latency", "Reliability"]
+  },
+  {
+    "id": "agent_07",
+    "topic": "AI Agent",
+    "difficulty": "Middle",
+    "question": "Làm thế nào để ngăn chặn Context Rot và tràn cửa sổ ngữ cảnh trong phiên hội thoại dài của AI Agent?",
+    "expected_points": ["Sliding window giữ N lượt gần nhất kết hợp tóm tắt (summarization) các lượt cũ", "Lưu thông tin cấu trúc (ví dụ điểm mạnh, lỗ hổng) vào bộ nhớ episodic ngoài prompt", "Cắt gọn hoặc lọc output dài từ các tool trước khi nhét lại vào lịch sử"],
+    "keywords": ["Context Rot", "Agent Memory", "Summarization", "Context Engineering", "Sliding Window"]
+  },
+  {
+    "id": "agent_08",
+    "topic": "AI Agent",
+    "difficulty": "Middle",
+    "question": "Mẫu kiến trúc Reflection / Evaluator-Optimizer trong hệ Multi-Agent hoạt động như thế nào?",
+    "expected_points": ["Một Agent sinh kết quả (Generator) và một Agent khác kiểm tra theo tiêu chí/rubric (Critic/Evaluator)", "Phản hồi lỗi cụ thể giúp Generator tinh chỉnh ở vòng tiếp theo", "Cần giới hạn số vòng lặp và tiêu chí dừng rõ ràng để kiểm soát latency"],
+    "keywords": ["Reflection", "Multi-Agent", "Evaluator", "Rubric", "Guardrails"]
+  },
+  {
+    "id": "agent_09",
+    "topic": "AI Agent",
+    "difficulty": "Middle",
+    "question": "So sánh mô hình điều phối Supervisor (Orchestrator) và Handoff (Swarm/Peer-to-Peer) trong Multi-Agent.",
+    "expected_points": ["Supervisor có một agent trung tâm chia việc và tổng hợp, dễ kiểm soát nhưng dễ thành nút thắt cổ chai", "Handoff cho phép agent chuyển thẳng phiên làm việc cho agent chuyên biệt, giảm bước trung gian", "Chọn theo mức độ phức tạp của trạng thái chia sẻ và yêu cầu giám sát"],
+    "keywords": ["Multi-Agent", "Supervisor", "Orchestrator", "LangGraph", "Handoff"]
+  },
+  {
+    "id": "agent_10",
+    "topic": "AI Agent",
+    "difficulty": "Senior",
+    "question": "Làm thế nào để đảm bảo an toàn (Human-in-the-Loop và Guardrails) cho AI Agent có quyền ghi dữ liệu hoặc gọi API bên ngoài?",
+    "expected_points": ["Phân loại tool chỉ đọc vs tool có tác dụng phụ (side-effect)", "Yêu cầu xác nhận từ người dùng (Human-in-the-Loop) trước hành động rủi ro cao", "Chạy tool trong sandbox, giới hạn quyền tối thiểu (least privilege) và validate tham số bằng Pydantic"],
+    "keywords": ["Human-in-the-Loop", "Guardrails", "Security", "AI Agent", "Pydantic"]
+  },
+  {
+    "id": "agent_11",
+    "topic": "AI Agent",
+    "difficulty": "Senior",
+    "question": "Đánh giá một hệ thống AI Agent khác gì so với đánh giá một mô hình phân loại ML truyền thống?",
+    "expected_points": ["Cần đánh giá cả kết quả cuối (task completion) lẫn quỹ đạo thực thi (trajectory, chọn đúng tool, số bước thừa)", "Đầu ra phi tất định nên cần chạy nhiều lần để đo độ nhất quán và tỷ lệ pass@k", "Kết hợp unit test xác định (JSON schema, fallback) với LLM-as-a-Judge theo Rubric"],
+    "keywords": ["Agent Evaluation", "Trajectory", "Rubric", "LLM-as-a-Judge", "Consistency"]
+  },
+  {
+    "id": "agent_12",
+    "topic": "AI Agent",
+    "difficulty": "Senior",
+    "question": "Model Context Protocol (MCP) giải quyết vấn đề gì trong hệ sinh thái AI Agent hiện đại?",
+    "expected_points": ["Chuẩn hóa giao thức kết nối giữa LLM/Agent với các nguồn dữ liệu và công cụ bên ngoài", "Giảm bài toán tích hợp M×N (mỗi app phải tự viết connector riêng cho từng tool)", "Tách biệt máy chủ cung cấp tool/resource với phía client chạy Agent"],
+    "keywords": ["MCP", "Tool Calling", "AI Agent", "Architecture", "Integration"]
+  },
+  {
+    "id": "prompt_01",
+    "topic": "Prompt Engineering",
+    "difficulty": "Junior",
+    "question": "Chain-of-Thought (CoT) Prompting là gì và khi nào nên sử dụng nó?",
+    "expected_points": ["Yêu cầu mô hình trình bày từng bước suy luận trước khi đưa ra đáp án cuối", "Cải thiện mạnh độ chính xác trên bài toán logic, toán học, phân tích nhiều bước", "Đánh đổi thêm số token sinh ra và độ trễ"],
+    "keywords": ["Prompt Engineering", "Chain-of-Thought", "CoT", "Reasoning", "Few-shot"]
+  },
+  {
+    "id": "prompt_02",
+    "topic": "Prompt Engineering",
+    "difficulty": "Junior",
+    "question": "Sự khác nhau giữa Zero-shot, Few-shot và System Prompting là gì? Khi nào Few-shot đặc biệt hiệu quả với model nhỏ?",
+    "expected_points": ["Zero-shot chỉ đưa chỉ dẫn, Few-shot cung cấp thêm 2–5 cặp input/output mẫu", "System Prompt định nghĩa vai trò, giọng điệu và ràng buộc toàn phiên", "Với model nhỏ (3B–7B), Few-shot giúp khóa chặt định dạng và phong cách tốt hơn giải thích dài dòng"],
+    "keywords": ["Few-shot", "Zero-shot", "System Prompt", "Prompt Engineering", "LLM"]
+  },
+  {
+    "id": "prompt_03",
+    "topic": "Prompt Engineering",
+    "difficulty": "Junior",
+    "question": "Structured Output (JSON Mode / Pydantic Schema) quan trọng thế nào khi tích hợp LLM vào ứng dụng phần mềm?",
+    "expected_points": ["Đảm bảo đầu ra máy đọc được để kết nối bước tiếp theo trong pipeline", "Giảm lỗi parse chuỗi tự do và cho phép validate kiểu dữ liệu, khoảng giá trị", "Cần kết hợp cơ chế fallback an toàn nếu model nhỏ vẫn trả lệch schema"],
+    "keywords": ["Structured Output", "JSON", "Pydantic", "Prompt Engineering", "Validation"]
+  },
+  {
+    "id": "prompt_04",
+    "topic": "Prompt Engineering",
+    "difficulty": "Middle",
+    "question": "Prompt Injection (Direct và Indirect) là gì và bạn áp dụng những biện pháp nào để phòng vệ?",
+    "expected_points": ["Direct injection đến từ input người dùng nhằm ghi đè system prompt; Indirect injection ẩn trong tài liệu RAG/web", "Tách biệt rạch ròi chỉ dẫn hệ thống và dữ liệu người dùng bằng thẻ phân cách (XML/delimiters)", "Kết hợp bộ lọc đầu vào/đầu ra và giới hạn quyền của tool"],
+    "keywords": ["Prompt Injection", "Security", "Guardrails", "Delimiters", "Prompt Engineering"]
+  },
+  {
+    "id": "prompt_05",
+    "topic": "Prompt Engineering",
+    "difficulty": "Middle",
+    "question": "Context Engineering khác gì so với Prompt Engineering truyền thống?",
+    "expected_points": ["Prompt Engineering tập trung tối ưu câu chữ của một prompt đơn lẻ", "Context Engineering quản lý toàn bộ thông tin đi vào context window: hệ thống, lịch sử, memory, kết quả RAG và tool output", "Giúp tối ưu tỷ lệ tín hiệu/nhiễu và giữ ổn định trên luồng đa lượt"],
+    "keywords": ["Context Engineering", "Prompt Engineering", "Memory", "RAG", "Context Window"]
+  },
+  {
+    "id": "prompt_06",
+    "topic": "Prompt Engineering",
+    "difficulty": "Middle",
+    "question": "Làm thế nào để thiết kế prompt giảm ảo giác (hallucination) khi yêu cầu LLM tóm tắt hoặc trả lời từ tài liệu?",
+    "expected_points": ["Cho phép và khuyến khích mô hình trả lời 'không có thông tin' khi ngữ cảnh không đủ", "Yêu cầu trích dẫn nguồn/đoạn văn gốc cho từng nhận định", "Đặt temperature thấp và tránh câu hỏi dẫn dắt giả định sai"],
+    "keywords": ["Hallucination", "Faithfulness", "Citation", "Prompt Engineering", "RAG"]
+  },
+  {
+    "id": "prompt_07",
+    "topic": "Prompt Engineering",
+    "difficulty": "Middle",
+    "question": "Khi dùng LLM-as-a-Judge để chấm điểm theo Rubric, những thiên lệch (bias) nào hay gặp và cách giảm thiểu?",
+    "expected_points": ["Position bias (ưu ái câu trả lời đứng trước), Verbosity bias (chấm cao cho câu dài dòng), Self-enhancement bias", "Cung cấp thang điểm neo cụ thể cho từng mức điểm (Rubric descriptors) và chấm tách từng tiêu chí", "Đặt temperature thấp hoặc chạy lặp kiểm tra độ nhất quán"],
+    "keywords": ["LLM-as-a-Judge", "Rubric", "Bias", "Evaluation", "Prompt Engineering"]
+  },
+  {
+    "id": "prompt_08",
+    "topic": "Prompt Engineering",
+    "difficulty": "Middle",
+    "question": "Kỹ thuật Self-Consistency kết hợp với Chain-of-Thought hoạt động thế nào và đánh đổi điều gì?",
+    "expected_points": ["Lấy mẫu nhiều chuỗi suy luận khác nhau với temperature > 0 cho cùng một câu hỏi", "Chọn đáp án cuối xuất hiện nhiều nhất (majority voting)", "Tăng độ chính xác trên bài toán suy luận nhưng tăng chi phí và độ trễ gấp K lần"],
+    "keywords": ["Self-Consistency", "Chain-of-Thought", "Majority Voting", "Prompt Engineering", "Reasoning"]
+  },
+  {
+    "id": "prompt_09",
+    "topic": "Prompt Engineering",
+    "difficulty": "Senior",
+    "question": "Bạn quản lý phiên bản (versioning) và kiểm thử hồi quy (regression testing) cho prompt trong môi trường production như thế nào?",
+    "expected_points": ["Tách prompt ra khỏi code hoặc quản lý phiên bản chặt trong Git/Prompt Registry", "Xây dựng bộ golden test cases đại diện các ca biên và chạy đánh giá tự động trước khi cập nhật", "Theo dõi các chỉ số đầu ra (tỷ lệ JSON hợp lệ, độ dài, latency, điểm rubric) sau mỗi lần sửa"],
+    "keywords": ["Prompt Versioning", "Regression Testing", "Evaluation", "Prompt Engineering", "Production"]
+  },
+  {
+    "id": "prompt_10",
+    "topic": "Prompt Engineering",
+    "difficulty": "Senior",
+    "question": "Làm sao tối ưu prompt cho mô hình LLM cỡ nhỏ chạy local (3B–8B) so với mô hình thương mại lớn?",
+    "expected_points": ["Prompt ngắn gọn, cấu trúc rõ ràng, ưu tiên 2–3 ví dụ few-shot cụ thể thay vì nhiều luật trừu tượng", "Tách tác vụ phức tạp thành các bước nhỏ đơn nhiệm (ví dụ tách phân tích, hỏi đáp, chấm điểm)", "Áp đặt ràng buộc đầu ra ở lớp code (JSON schema, regex/edit-distance guardrails)"],
+    "keywords": ["Local LLM", "Small Language Model", "Few-shot", "Guardrails", "Prompt Engineering"]
+  },
+  {
+    "id": "ml_01",
+    "topic": "Machine Learning",
+    "difficulty": "Junior",
+    "question": "Overfitting là gì và bạn thường dùng những kỹ thuật nào để khắc phục Overfitting?",
+    "expected_points": ["Mô hình học thuộc nhiễu trên tập train nên kém trên tập test", "Khắc phục: thêm dữ liệu, regularization (L1/L2), dropout, early stopping, cross-validation"],
+    "keywords": ["Overfitting", "Regularization", "Dropout", "Cross-Validation", "Machine Learning"]
+  },
+  {
+    "id": "ml_02",
+    "topic": "Machine Learning",
+    "difficulty": "Middle",
+    "question": "Khi dữ liệu bị mất cân bằng nhãn (Imbalanced Dataset), tại sao không nên chỉ dùng Accuracy để đánh giá?",
+    "expected_points": ["Dự đoán toàn bộ lớp đa số vẫn đạt Accuracy rất cao", "Nên dùng Precision, Recall, F1-score, PR-AUC hoặc ROC-AUC", "Có thể xử lý bằng class weights, oversampling (SMOTE) hoặc focal loss"],
+    "keywords": ["Imbalanced", "F1-score", "Precision", "Recall", "ROC-AUC"]
+  },
+  {
+    "id": "ml_03",
+    "topic": "Machine Learning",
+    "difficulty": "Junior",
+    "question": "Sự đánh đổi Bias-Variance (Bias-Variance Tradeoff) là gì và liên hệ thế nào với Underfitting và Overfitting?",
+    "expected_points": ["High Bias: mô hình quá đơn giản không học được quy luật (Underfitting)", "High Variance: mô hình quá nhạy với nhiễu trong tập huấn luyện (Overfitting)", "Mục tiêu là cân bằng tổng sai số khái quát hóa trên dữ liệu chưa thấy"],
+    "keywords": ["Bias-Variance", "Underfitting", "Overfitting", "Generalization", "Machine Learning"]
+  },
+  {
+    "id": "ml_04",
+    "topic": "Machine Learning",
+    "difficulty": "Junior",
+    "question": "Khác biệt giữa L1 Regularization (Lasso) và L2 Regularization (Ridge) là gì?",
+    "expected_points": ["L1 cộng tổng trị tuyệt đối trọng số, tạo ra trọng số bằng 0 (chọn đặc trưng thưa)", "L2 cộng tổng bình phương trọng số, thu nhỏ đều các trọng số nhưng ít khi về đúng 0", "L2 xử lý đa cộng tuyến tốt hơn và có đạo hàm trơn"],
+    "keywords": ["L1", "L2", "Regularization", "Feature Selection", "Machine Learning"]
+  },
+  {
+    "id": "ml_05",
+    "topic": "Machine Learning",
+    "difficulty": "Junior",
+    "question": "Data Leakage (rò rỉ dữ liệu) là gì? Cho một ví dụ phổ biến trong tiền xử lý dữ liệu và cách tránh.",
+    "expected_points": ["Thông tin từ tập validation/test lọt vào quá trình huấn luyện làm điểm đánh giá ảo cao", "Ví dụ: fit StandardScaler hoặc TF-IDF trên toàn bộ dataset trước khi chia train/test", "Luôn tách train/val/test trước, chỉ fit bộ biến đổi trên tập train bằng Pipeline"],
+    "keywords": ["Data Leakage", "Cross-Validation", "Preprocessing", "Pipeline", "Machine Learning"]
+  },
+  {
+    "id": "ml_06",
+    "topic": "Machine Learning",
+    "difficulty": "Middle",
+    "question": "So sánh Bagging (như Random Forest) và Boosting (như XGBoost/LightGBM) trong học kết hợp (Ensemble Learning).",
+    "expected_points": ["Bagging huấn luyện song song các mô hình độc lập trên mẫu bootstrap để giảm Variance", "Boosting huấn luyện tuần tự, mô hình sau tập trung sửa lỗi của mô hình trước để giảm Bias", "Boosting thường chính xác hơn trên dữ liệu bảng nhưng dễ overfit nếu không chỉnh regularization"],
+    "keywords": ["Ensemble", "Bagging", "Boosting", "Random Forest", "XGBoost"]
+  },
+  {
+    "id": "ml_07",
+    "topic": "Machine Learning",
+    "difficulty": "Middle",
+    "question": "Sự khác nhau giữa Batch Normalization và Layer Normalization, và vì sao Transformer dùng LayerNorm?",
+    "expected_points": ["BatchNorm chuẩn hóa theo chiều batch cho từng đặc trưng, phụ thuộc kích thước batch", "LayerNorm chuẩn hóa theo chiều đặc trưng của từng mẫu độc lập", "Dữ liệu chuỗi NLP có độ dài khác nhau và batch nhỏ nên LayerNorm ổn định hơn"],
+    "keywords": ["LayerNorm", "BatchNorm", "Deep Learning", "Transformer", "Normalization"]
+  },
+  {
+    "id": "ml_08",
+    "topic": "Machine Learning",
+    "difficulty": "Middle",
+    "question": "Tại sao AdamW thường được ưu tiên hơn Adam gốc khi huấn luyện các mô hình Deep Learning / Transformer?",
+    "expected_points": ["Adam gốc gộp L2 penalty vào gradient nên bị ảnh hưởng bởi tỷ lệ thích nghi của learning rate", "AdamW tách riêng bước weight decay ra khỏi cập nhật gradient (decoupled weight decay)", "Giúp regularization hiệu quả và khả năng khái quát hóa tốt hơn"],
+    "keywords": ["AdamW", "Optimizer", "Weight Decay", "Deep Learning", "Training"]
+  },
+  {
+    "id": "ml_09",
+    "topic": "Machine Learning",
+    "difficulty": "Senior",
+    "question": "Data Drift và Concept Drift là gì khi vận hành mô hình ML ngoài thực tế, và cách phát hiện chúng?",
+    "expected_points": ["Data Drift là phân phối đầu vào P(X) thay đổi; Concept Drift là mối quan hệ P(Y|X) thay đổi", "Theo dõi chỉ số phân phối đầu vào (PSI, KS test) và metric thực tế trên nhãn phản hồi", "Lập ngưỡng cảnh báo để kích hoạt retrain hoặc cập nhật ngưỡng phân loại"],
+    "keywords": ["Data Drift", "Concept Drift", "MLOps", "Monitoring", "Machine Learning"]
+  },
+  {
+    "id": "ml_10",
+    "topic": "Machine Learning",
+    "difficulty": "Senior",
+    "question": "Khi nào bạn nên chọn mô hình nhẹ (Bi-Encoder/DeBERTa/LightGBM) thay vì dùng LLM cho bài toán phân loại hoặc trích xuất?",
+    "expected_points": ["Khi yêu cầu độ trễ cực thấp (vài ms), chi phí nhỏ, lưu lượng lớn và nhãn đầu ra cố định", "Mô hình chuyên biệt dễ kiểm soát phân phối xác suất, hiệu chỉnh ngưỡng và giải thích", "LLM phù hợp hơn khi ít dữ liệu gán nhãn, bài toán mở hoặc cần suy luận ngôn ngữ phức tạp"],
+    "keywords": ["Model Selection", "Latency", "DeBERTa", "LLM", "Production"]
   },
   {
     "id": "python_01",
@@ -136,27 +504,395 @@
     "keywords": ["Docker", "Container", "Image", "Deployment", "CUDA"]
   },
   {
-    "id": "ml_01",
-    "topic": "Machine Learning",
+    "id": "python_04",
+    "topic": "Python & Backend",
     "difficulty": "Junior",
-    "question": "Overfitting là gì và bạn thường dùng những kỹ thuật nào để khắc phục Overfitting?",
-    "expected_points": ["Mô hình học thuộc nhiễu trên tập train nên kém trên tập test", "Khắc phục: thêm dữ liệu, regularization (L1/L2), dropout, early stopping, cross-validation"],
-    "keywords": ["Overfitting", "Regularization", "Dropout", "Cross-Validation", "Machine Learning"]
+    "question": "GIL (Global Interpreter Lock) trong CPython là gì và nó ảnh hưởng thế nào đến Multithreading vs Multiprocessing?",
+    "expected_points": ["GIL chỉ cho phép một thread thực thi Python bytecode tại một thời điểm", "Multithreading vẫn hữu ích cho I/O-bound hoặc thư viện C/PyTorch giải phóng GIL", "Tác vụ CPU-bound thuần Python cần dùng Multiprocessing để tận dụng nhiều nhân CPU"],
+    "keywords": ["Python", "GIL", "Multithreading", "Multiprocessing", "CPU-bound"]
   },
   {
-    "id": "ml_02",
-    "topic": "Machine Learning",
+    "id": "python_05",
+    "topic": "Python & Backend",
+    "difficulty": "Junior",
+    "question": "Pydantic trong FastAPI giải quyết vấn đề gì và khác gì so với Python dataclass thông thường?",
+    "expected_points": ["Pydantic kiểm tra và ép kiểu dữ liệu tự động tại runtime kèm thông báo lỗi rõ ràng", "Tự sinh JSON Schema và tài liệu OpenAPI cho FastAPI", "Dataclass nhẹ hơn nhưng mặc định không validate kiểu dữ liệu đầu vào"],
+    "keywords": ["Pydantic", "FastAPI", "Validation", "Dataclass", "Python"]
+  },
+  {
+    "id": "python_06",
+    "topic": "Python & Backend",
     "difficulty": "Middle",
-    "question": "Khi dữ liệu bị mất cân bằng nhãn (Imbalanced Dataset), tại sao không nên chỉ dùng Accuracy để đánh giá?",
-    "expected_points": ["Dự đoán toàn bộ lớp đa số vẫn đạt Accuracy rất cao", "Nên dùng Precision, Recall, F1-score, PR-AUC hoặc ROC-AUC", "Có thể xử lý bằng class weights, oversampling (SMOTE) hoặc focal loss"],
-    "keywords": ["Imbalanced", "F1-score", "Precision", "Recall", "ROC-AUC"]
+    "question": "Khi triển khai API AI có thời gian xử lý lâu (3–10 giây như STT/LLM), bạn thiết kế giao tiếp Client-Server như thế nào để tránh timeout?",
+    "expected_points": ["Dùng Streaming (SSE / WebSocket) để trả từng token hoặc từng đoạn audio sớm", "Với tác vụ nặng bất đồng bộ, dùng job queue (Celery/Redis) trả job_id để client polling hoặc webhook", "Đặt timeout hợp lý, circuit breaker và cơ chế retry có backoff"],
+    "keywords": ["Streaming", "SSE", "WebSocket", "Queue", "FastAPI"]
   },
   {
-    "id": "prompt_01",
-    "topic": "Prompt Engineering",
+    "id": "python_07",
+    "topic": "Python & Backend",
+    "difficulty": "Middle",
+    "question": "Sự khác nhau giữa REST API và gRPC, và khi nào nên chọn gRPC cho dịch vụ AI nội bộ?",
+    "expected_points": ["REST dùng HTTP/JSON dễ đọc, dễ tích hợp trình duyệt/công cụ ngoài", "gRPC dùng HTTP/2 và Protocol Buffers nhị phân nên nhanh, gọn và hỗ trợ streaming hai chiều", "gRPC phù hợp giao tiếp nội bộ độ trễ thấp giữa các microservice AI (như model server)"],
+    "keywords": ["REST", "gRPC", "API", "Microservices", "Latency"]
+  },
+  {
+    "id": "python_08",
+    "topic": "Python & Backend",
+    "difficulty": "Middle",
+    "question": "Làm thế nào để quản lý tài nguyên (model cache, VRAM/RAM, thread safety) khi phục vụ mô hình AI trong một tiến trình web Python?",
+    "expected_points": ["Nạp mô hình 1 lần kiểu singleton/cache lúc khởi động hoặc lazy-load có khóa threading.Lock", "Tránh giữ state người dùng ở biến toàn cục, tách state theo session", "Dọn file tạm và kiểm soát concurrency để tránh tràn RAM/VRAM"],
+    "keywords": ["Caching", "Thread Safety", "Memory Management", "VRAM", "Backend"]
+  },
+  {
+    "id": "python_09",
+    "topic": "Python & Backend",
+    "difficulty": "Senior",
+    "question": "Làm sao tối ưu kích thước Docker Image và thời gian build cho một ứng dụng AI Python?",
+    "expected_points": ["Dùng multi-stage build và base image gọn (python-slim)", "Tận dụng layer caching bằng cách copy requirements.txt và cài pip trước khi copy source code", "Không nhúng file trọng số mô hình nặng vào image mà mount volume hoặc tải lúc khởi tạo"],
+    "keywords": ["Docker", "Multi-stage Build", "Deployment", "Optimization", "Linux"]
+  },
+  {
+    "id": "python_10",
+    "topic": "Python & Backend",
+    "difficulty": "Senior",
+    "question": "Để giám sát (Observability) một hệ thống AI backend trong production, bạn sẽ thu thập những loại dữ liệu nào?",
+    "expected_points": ["Structured logging (request_id, latency từng khâu, trạng thái fallback/lỗi)", "Metrics (P50/P95 latency, tỷ lệ lỗi, RAM/VRAM usage, token/giây)", "Distributed tracing cho chuỗi gọi RAG -> LLM -> Tool để tìm nút thắt cổ chai"],
+    "keywords": ["Observability", "Logging", "Tracing", "Latency", "System Design"]
+  },
+  {
+    "id": "audio_01",
+    "topic": "Speech & Audio",
+    "difficulty": "Middle",
+    "question": "Trong bài toán nhận dạng giọng nói (ASR) tiếng Việt pha thuật ngữ tiếng Anh (Code-Switching), tại sao mô hình Whisper thường nhận sai và cách khắc phục?",
+    "expected_points": ["Mô hình bị thiên lệch ngôn ngữ chính khi ép language=vi", "Từ mượn tiếng Anh bị phiên âm sang từ tiếng Việt gần âm", "Khắc phục bằng hotwords, initial_prompt, model lớn hơn (large-v3-turbo) và LLM Post-Correction theo ngữ cảnh"],
+    "keywords": ["ASR", "Whisper", "Code-Switching", "WER", "Post-Correction"]
+  },
+  {
+    "id": "audio_02",
+    "topic": "Speech & Audio",
+    "difficulty": "Middle",
+    "question": "Chỉ số WER (Word Error Rate) được tính như thế nào và vai trò của VAD trong pipeline Voice AI là gì?",
+    "expected_points": ["WER = (Substitutions + Deletions + Insertions) / Total Reference Words", "VAD (Voice Activity Detection) lọc khoảng lặng và nhiễu nền", "Giúp giảm ảo giác của Whisper và giảm độ trễ xử lý"],
+    "keywords": ["WER", "VAD", "Silero VAD", "ASR", "Voice AI"]
+  },
+  {
+    "id": "audio_03",
+    "topic": "Speech & Audio",
     "difficulty": "Junior",
-    "question": "Chain-of-Thought (CoT) Prompting là gì và khi nào nên sử dụng nó?",
-    "expected_points": ["Yêu cầu mô hình trình bày từng bước suy luận trước khi đưa ra đáp án cuối", "Cải thiện mạnh độ chính xác trên bài toán logic, toán học, phân tích nhiều bước", "Đánh đổi thêm số token sinh ra và độ trễ"],
-    "keywords": ["Prompt Engineering", "Chain-of-Thought", "CoT", "Reasoning", "Few-shot"]
+    "question": "Sample Rate (ví dụ 16kHz) và Mel-Spectrogram là gì trong tiền xử lý âm thanh cho mô hình Speech AI?",
+    "expected_points": ["Sample rate là số mẫu sóng âm thu được mỗi giây; 16kHz là chuẩn cho giọng nói (giữ tần số đến 8kHz theo Nyquist)", "Mel-Spectrogram biến đổi tín hiệu theo thời gian-tần số sang thang Mel gần với cảm nhận tai người", "Là đặc trưng đầu vào tiêu chuẩn cho Whisper và nhiều mô hình ASR"],
+    "keywords": ["Sample Rate", "Mel-Spectrogram", "Whisper", "Speech", "Audio"]
+  },
+  {
+    "id": "audio_04",
+    "topic": "Speech & Audio",
+    "difficulty": "Junior",
+    "question": "Sự khác nhau giữa WER (Word Error Rate) và CER (Character Error Rate) là gì? Khi nào cần theo dõi thêm Keyword Recall?",
+    "expected_points": ["WER tính khoảng cách chỉnh sửa ở mức từ, CER tính ở mức ký tự", "Trong bài toán phỏng vấn IT, sai 1 thuật ngữ chuyên ngành ảnh hưởng nặng hơn sai 1 từ đệm", "Keyword Recall đo trực tiếp tỷ lệ thuật ngữ chuyên ngành được nhận đúng"],
+    "keywords": ["WER", "CER", "Keyword Recall", "ASR", "Evaluation"]
+  },
+  {
+    "id": "audio_05",
+    "topic": "Speech & Audio",
+    "difficulty": "Junior",
+    "question": "Vì sao Faster-Whisper (dùng CTranslate2) lại nhanh hơn và tốn ít VRAM hơn bản Whisper gốc của PyTorch?",
+    "expected_points": ["CTranslate2 tối ưu nhân tính toán C++ cho Transformer inference", "Hỗ trợ lượng tử hóa INT8/FP16 hiệu quả trên cả CPU và GPU", "Giảm đáng kể bộ nhớ VRAM và thời gian decode mà hầu như giữ nguyên WER"],
+    "keywords": ["Whisper", "CTranslate2", "INT8", "Latency", "VRAM"]
+  },
+  {
+    "id": "audio_06",
+    "topic": "Speech & Audio",
+    "difficulty": "Middle",
+    "question": "Trong Piper TTS chạy offline cho tiếng Việt, tại sao cần bước G2P / chuẩn hóa phiên âm (Normalization) cho thuật ngữ IT tiếng Anh?",
+    "expected_points": ["Model TTS tiếng Việt đơn ngữ không có bộ phát âm tiếng Anh chuẩn", "Nếu để nguyên từ viết tắt (RAG, API, FastAPI) model có thể đánh vần sai hoặc nuốt âm", "Ánh xạ phiên âm Việt hóa theo thứ tự cụm dài trước giúp đọc tự nhiên mà vẫn chạy 100% offline"],
+    "keywords": ["TTS", "Piper", "G2P", "Code-Switching", "Normalization"]
+  },
+  {
+    "id": "audio_07",
+    "topic": "Speech & Audio",
+    "difficulty": "Middle",
+    "question": "Tại sao LLM Post-Correction cho ASR có thể vô tình làm tăng WER và bạn ngăn chặn điều đó bằng cách nào?",
+    "expected_points": ["LLM nhỏ dễ tự ý sửa văn phong, đổi đại từ ('em' thành 'tôi') hoặc chèn lời giải thích", "Cần prompt few-shot nghiêm ngặt chỉ cho phép sửa thuật ngữ IT", "Kết hợp từ điển phiên âm theo ngữ cảnh và bộ kiểm soát độ lệch (edit-distance/pronoun guard) để fallback an toàn"],
+    "keywords": ["Post-Correction", "WER", "ASR", "Guardrails", "Code-Switching"]
+  },
+  {
+    "id": "audio_08",
+    "topic": "Speech & Audio",
+    "difficulty": "Middle",
+    "question": "Làm thế nào để tính toán chính xác tốc độ nói (WPM) và tỷ lệ khoảng lặng (Pause Ratio) từ đầu ra của Whisper?",
+    "expected_points": ["Lấy tổng thời lượng file audio bằng probe chính xác (soundfile/PyAV)", "Gộp các khoảng thời gian có tiếng nói (merged speech segments) từ timestamp của Whisper để tính speech_duration", "Pause Ratio = 1 - (speech_duration / total_duration); WPM tính theo số từ trên thời lượng nói"],
+    "keywords": ["WPM", "Pause Ratio", "Speech Metrics", "Whisper", "VAD"]
+  },
+  {
+    "id": "audio_09",
+    "topic": "Speech & Audio",
+    "difficulty": "Senior",
+    "question": "Làm thế nào để giảm độ trễ cảm nhận (perceived latency) trong hệ thống hội thoại Voice AI gồm STT -> LLM -> TTS?",
+    "expected_points": ["Streaming STT theo chunk khi người dùng đang nói kết hợp Endpointing/VAD", "Streaming token từ LLM và tách theo từng câu để đẩy sớm vào TTS (sentence-level TTS streaming)", "Giữ model TTS/STT nạp sẵn trong bộ nhớ (in-process cache) tránh khởi tạo lại tiến trình con"],
+    "keywords": ["Latency", "Voice AI", "Streaming", "TTS", "STT"]
+  },
+  {
+    "id": "audio_10",
+    "topic": "Speech & Audio",
+    "difficulty": "Senior",
+    "question": "Các ca biên (edge cases) phổ biến khi xử lý audio thu trực tiếp từ trình duyệt web là gì và cách xử lý an toàn?",
+    "expected_points": ["Định dạng trình duyệt đa dạng (.webm, .ogg, .m4a) không đọc trực tiếp bằng soundfile nên cần fallback PyAV/FFmpeg", "File rỗng, ghi âm quá ngắn (<0.25s) hoặc chỉ có nhiễu nền làm Whisper sinh ảo giác", "Kiểm tra RMS, độ dài và trạng thái sau VAD trước khi đưa vào LLM"],
+    "keywords": ["Audio", "Edge Cases", "PyAV", "VAD", "STT"]
+  },
+  {
+    "id": "eval_01",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Junior",
+    "question": "Trong bộ chỉ số RAGAS, Faithfulness và Context Recall đo lường điều gì và khác nhau ở điểm nào?",
+    "expected_points": ["Faithfulness đo mức độ câu trả lời bám sát context truy xuất được (chống hallucination)", "Context Recall đo tỷ lệ thông tin cần thiết từ ground truth có xuất hiện trong các đoạn context truy xuất", "Cần theo dõi cả hai vì Retriever tốt (Recall cao) vẫn có thể bị Generator bịa thêm thông tin (Faithfulness thấp)"],
+    "keywords": ["RAGAS", "Faithfulness", "Context Recall", "RAG", "Evaluation"]
+  },
+  {
+    "id": "eval_02",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Middle",
+    "question": "Khi dùng LLM-as-a-Judge để chấm điểm tự động câu trả lời AI, những thiên lệch (bias) nào hay gặp và cách giảm thiểu?",
+    "expected_points": ["Position bias (ưu tiên phương án đứng đầu), Verbosity bias (chấm điểm cao cho câu dài), Self-preference bias", "Giảm thiểu bằng rubric neo điểm rõ ràng, hoán đổi thứ tự A/B, nhiệt độ bằng 0 và bắt buộc xuất dẫn chứng", "Hiệu chuẩn định kỳ với tập mẫu do con người chấm (human-aligned golden set)"],
+    "keywords": ["LLM-as-a-Judge", "Bias", "Evaluation", "Rubric", "DeepEval"]
+  },
+  {
+    "id": "eval_03",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Middle",
+    "question": "Làm sao thiết kế tập kiểm thử ngoại tuyến (offline golden dataset) để phát hiện hồi quy (regression) khi đổi prompt hoặc model LLM?",
+    "expected_points": ["Thu thập mẫu thực tế đa dạng gồm ca chuẩn, ca biên, ca nhiễu và ca tấn công/nhạy cảm", "Lưu cặp input, expected_points/ground truth và chạy tự động trong CI (Pytest/DeepEval) mỗi khi sửa prompt", "Đặt ngưỡng chặn merge (quality gate) theo độ chính xác, định dạng JSON và độ trễ"],
+    "keywords": ["Golden Dataset", "Regression", "Pytest", "DeepEval", "CI/CD"]
+  },
+  {
+    "id": "eval_04",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Middle",
+    "question": "Đánh giá ngoại tuyến (offline evaluation) khác gì với A/B testing hoặc shadow deployment trên production cho hệ thống LLM?",
+    "expected_points": ["Offline nhanh, chi phí thấp và tái lập được nhưng khó phản ánh đủ hành vi người dùng thực tế", "Shadow deployment chạy song song model mới không ảnh hưởng user để đo latency/lỗi thực tế", "Online A/B test đo trực tiếp chỉ số nghiệp vụ (tỷ lệ hoàn thành, thumbs up/down, tỷ lệ chuyển nhân viên)"],
+    "keywords": ["A/B Testing", "Shadow Deployment", "Evaluation", "Metrics", "Production"]
+  },
+  {
+    "id": "eval_05",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Middle",
+    "question": "Bạn đo lường và phát hiện hallucination tự động cho chatbot có tri thức nội bộ bằng cách nào?",
+    "expected_points": ["Tách câu trả lời thành các phát biểu nguyên tử (atomic claims) và kiểm tra NLI/entailment với context gốc", "Đo Faithfulness bằng model judge nhỏ hoặc cross-encoder chuyên kiểm chứng trích dẫn", "Yêu cầu trích dẫn nguồn (citation) và từ chối trả lời khi điểm tự tin truy xuất thấp"],
+    "keywords": ["Hallucination", "Faithfulness", "NLI", "RAG", "Guardrails"]
+  },
+  {
+    "id": "eval_06",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Senior",
+    "question": "Làm sao kiểm thử và đánh giá lớp Guardrails chống Prompt Injection và rò rỉ dữ liệu nhạy cảm (PII) trước khi lên production?",
+    "expected_points": ["Xây dựng bộ red-teaming gồm jailbreak, indirect prompt injection trong tài liệu RAG và trích xuất PII", "Đo cả hai phía: Attack Success Rate (ASR) và False Positive Rate (chặn nhầm câu hỏi hợp lệ)", "Kết hợp lớp lọc deterministic (regex/NER cho PII) với classifier/LLM guardrail"],
+    "keywords": ["Guardrails", "Prompt Injection", "PII", "Red Teaming", "Security"]
+  },
+  {
+    "id": "eval_07",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Middle",
+    "question": "Các chỉ số hiệu năng thời gian thực như TTFT, TPOT và P95 Latency nói lên điều gì về trải nghiệm người dùng chatbot?",
+    "expected_points": ["TTFT (Time To First Token) quyết định cảm giác phản hồi nhanh ngay khi vừa gửi câu hỏi", "TPOT (Time Per Output Token) quyết định tốc độ đọc chữ mượt hay giật khi streaming", "P95/P99 Latency phản ánh trải nghiệm của nhóm người dùng chậm nhất, quan trọng hơn giá trị trung bình"],
+    "keywords": ["TTFT", "Latency", "P95", "Streaming", "Evaluation"]
+  },
+  {
+    "id": "eval_08",
+    "topic": "LLM & RAG Evaluation",
+    "difficulty": "Senior",
+    "question": "Khi chất lượng RAG bị giảm trên production, bạn khoanh vùng lỗi thuộc về Retriever hay Generator theo quy trình nào?",
+    "expected_points": ["Kiểm tra riêng Retriever bằng Recall@K / MRR để xem đoạn chứa đáp án có lọt vào top-K không", "Nếu context đã chứa đáp án nhưng câu trả lời vẫn sai thì lỗi ở prompt/context length/model Generator", "Kiểm tra phân bố điểm similarity và tỷ lệ truy vấn ngoài miền (out-of-domain) theo thời gian"],
+    "keywords": ["RAG", "Retriever", "MRR", "Debugging", "Evaluation"]
+  },
+  {
+    "id": "data_01",
+    "topic": "Data & Vector DB",
+    "difficulty": "Junior",
+    "question": "Trong pipeline ETL nạp tài liệu vào hệ thống RAG, bước làm sạch và khử trùng lặp (deduplication) giải quyết vấn đề gì?",
+    "expected_points": ["Loại bỏ header/footer lặp, ký tự rác OCR và đoạn văn bản trùng lặp gây loãng top-K", "Khử trùng lặp bằng hash (MD5/SHA256) hoặc MinHash/SimHash giúp giảm dung lượng index và chi phí embedding", "Giữ metadata nguồn (doc_id, version, updated_at) để hỗ trợ truy vết và cập nhật"],
+    "keywords": ["ETL", "Deduplication", "RAG", "Data Cleaning", "Metadata"]
+  },
+  {
+    "id": "data_02",
+    "topic": "Data & Vector DB",
+    "difficulty": "Middle",
+    "question": "Khi xử lý tài liệu PDF chứa bảng biểu và mục lục phức tạp cho RAG, chiến lược chunking nào hiệu quả hơn cắt cố định theo số ký tự?",
+    "expected_points": ["Cắt theo cấu trúc tài liệu (layout-aware/heading-based) để không xé đôi bảng biểu hoặc câu định nghĩa", "Chuyển bảng sang Markdown/HTML kèm tiêu đề cột lặp lại hoặc tóm tắt bảng để embedding chính xác hơn", "Dùng Parent-Child chunking: tìm trên chunk nhỏ nhưng đưa chunk cha đầy đủ ngữ cảnh vào LLM"],
+    "keywords": ["Chunking", "PDF", "RAG", "Parent-Child", "ETL"]
+  },
+  {
+    "id": "data_03",
+    "topic": "Data & Vector DB",
+    "difficulty": "Middle",
+    "question": "So sánh chỉ mục HNSW và IVF-Flat trong Vector Database về tốc độ truy vấn, độ chính xác (recall) và bộ nhớ RAM?",
+    "expected_points": ["HNSW xây đồ thị nhiều lớp cho recall cao và truy vấn rất nhanh nhưng tốn nhiều RAM và build index chậm hơn", "IVF-Flat phân cụm Voronoi giúp tiết kiệm RAM hơn HNSW nhưng cần tinh chỉnh nlist/nprobe để cân bằng recall và tốc độ", "Với tập dữ liệu lớn hơn RAM có thể kết hợp IVF-PQ hoặc lưu disk-based index"],
+    "keywords": ["HNSW", "IVF", "Vector", "FAISS", "Recall"]
+  },
+  {
+    "id": "data_04",
+    "topic": "Data & Vector DB",
+    "difficulty": "Middle",
+    "question": "Pre-filtering và Post-filtering theo metadata trong Vector Search khác nhau thế nào và rủi ro của từng cách là gì?",
+    "expected_points": ["Post-filtering tìm top-K vector trước rồi mới lọc metadata, dễ dẫn đến thiếu kết quả khi bộ lọc quá chặt", "Pre-filtering lọc tập ứng viên theo metadata trước khi tìm vector, đảm bảo đủ K kết quả nhưng có thể phá cấu trúc đồ thị HNSW nếu không hỗ trợ tốt", "Các Vector DB hiện đại (Qdrant, pgvector, Milvus) dùng filtered HNSW hoặc chọn chiến lược động theo selectivity"],
+    "keywords": ["Metadata Filtering", "HNSW", "Qdrant", "Milvus", "Vector"]
+  },
+  {
+    "id": "data_05",
+    "topic": "Data & Vector DB",
+    "difficulty": "Middle",
+    "question": "Khi nào nên dùng PostgreSQL với tiện ích pgvector thay vì triển khai thêm một Vector Database riêng như Qdrant hay Milvus?",
+    "expected_points": ["pgvector phù hợp khi dữ liệu quy mô vừa (dưới vài triệu vector), cần JOIN chặt với bảng quan hệ và đảm bảo ACID transaction", "Giảm phức tạp vận hành vì không phải đồng bộ dữ liệu giữa hai hệ quản trị khác nhau", "Vector DB chuyên dụng vượt trội khi cần scale ngang hàng chục triệu vector, lọc metadata phức tạp và tối ưu độ trễ chuyên sâu"],
+    "keywords": ["pgvector", "PostgreSQL", "Qdrant", "Milvus", "System Design"]
+  },
+  {
+    "id": "data_06",
+    "topic": "Data & Vector DB",
+    "difficulty": "Senior",
+    "question": "Làm sao thiết kế cơ chế cập nhật gia tăng (incremental re-indexing) và xóa tài liệu cũ trong Vector DB mà không cần build lại toàn bộ index?",
+    "expected_points": ["Gắn doc_id và content_hash cho từng chunk để chỉ re-embed các tài liệu thực sự thay đổi", "Xóa mềm hoặc xóa theo filter doc_id cũ trước khi upsert chunk mới theo phiên bản (versioning)", "Chạy tác vụ đồng bộ bất đồng bộ qua hàng đợi (Celery/Kafka) để không chặn luồng truy vấn người dùng"],
+    "keywords": ["Indexing", "Vector", "ETL", "Kafka", "Celery"]
+  },
+  {
+    "id": "data_07",
+    "topic": "Data & Vector DB",
+    "difficulty": "Middle",
+    "question": "Trong Hybrid Search kết hợp BM25 và Dense Vector, vì sao thường dùng Reciprocal Rank Fusion (RRF) thay vì cộng trực tiếp điểm số?",
+    "expected_points": ["Điểm BM25 không bị chặn trên còn cosine similarity nằm trong [-1, 1], thang đo lệch nhau", "RRF chỉ dựa trên thứ hạng (1 / (k + rank)) nên không nhạy cảm với ngoại lệ và không cần chuẩn hóa min-max phức tạp", "Dễ kết hợp thêm nhiều nguồn truy xuất hoặc gắn trọng số theo từng loại truy vấn"],
+    "keywords": ["Hybrid Search", "RRF", "BM25", "Embedding", "RAG"]
+  },
+  {
+    "id": "data_08",
+    "topic": "Data & Vector DB",
+    "difficulty": "Senior",
+    "question": "Làm thế nào để đảm bảo cô lập dữ liệu nhiều khách hàng (multi-tenant isolation) và phân quyền tài liệu trong hệ thống RAG doanh nghiệp?",
+    "expected_points": ["Gắn tenant_id và danh sách quyền (ACL/RBAC) vào metadata của mỗi chunk khi lập chỉ mục", "Bắt buộc áp dụng bộ lọc quyền ở tầng truy xuất Vector DB trước khi đưa context vào LLM (không lọc bằng prompt)", "Với khách hàng lớn có yêu cầu bảo mật cao, tách riêng collection/partition hoặc namespace"],
+    "keywords": ["RBAC", "Multi-Tenant", "Vector", "Security", "Metadata Filtering"]
+  },
+  {
+    "id": "mlops_01",
+    "topic": "MLOps & Serving",
+    "difficulty": "Middle",
+    "question": "Continuous Batching và PagedAttention trong vLLM giúp tăng throughput phục vụ LLM như thế nào so với serving truyền thống?",
+    "expected_points": ["Static batching phải chờ câu dài nhất xong mới giải phóng slot GPU, gây lãng phí compute", "Continuous batching chèn request mới ngay khi một request trong batch vừa hoàn thành", "PagedAttention chia KV Cache thành các block không liên tục như bộ nhớ ảo, giảm phân mảnh VRAM và tăng kích thước batch"],
+    "keywords": ["vLLM", "PagedAttention", "Continuous Batching", "KV Cache", "Throughput"]
+  },
+  {
+    "id": "mlops_02",
+    "topic": "MLOps & Serving",
+    "difficulty": "Middle",
+    "question": "Bạn ước tính ngân sách bộ nhớ GPU VRAM cần thiết để phục vụ một mô hình LLM (ví dụ 7B) trong production dựa trên những thành phần nào?",
+    "expected_points": ["Trọng số mô hình: số tham số nhân số byte mỗi tham số (FP16 ~14GB, INT4 ~4–5GB cho bản 7B)", "KV Cache tăng tuyến tính theo số request đồng thời (batch size), độ dài context và số layer/head", "Cần chừa thêm 15–20% overhead cho activation và CUDA workspace để tránh OOM khi traffic tăng đột biến"],
+    "keywords": ["VRAM", "KV Cache", "Quantization", "GPU", "Serving"]
+  },
+  {
+    "id": "mlops_03",
+    "topic": "MLOps & Serving",
+    "difficulty": "Middle",
+    "question": "So sánh lượng tử hóa (Quantization) INT8, AWQ/GPTQ và GGUF Q4 về chất lượng suy luận, tốc độ và môi trường triển khai?",
+    "expected_points": ["AWQ/GPTQ là post-training quantization hướng GPU (vLLM/ExLlama), bảo toàn chất lượng tốt ở 4-bit và tốc độ cao trên CUDA", "GGUF (llama.cpp/Ollama) linh hoạt cho chạy CPU hoặc kết hợp offload một phần layer lên GPU nhỏ", "Lượng tử hóa sâu (4-bit) giảm mạnh VRAM và tăng token/s nhưng có thể làm giảm độ chính xác ở tác vụ suy luận dài hoặc xuất JSON phức tạp"],
+    "keywords": ["Quantization", "AWQ", "GPTQ", "GGUF", "VRAM"]
+  },
+  {
+    "id": "mlops_04",
+    "topic": "MLOps & Serving",
+    "difficulty": "Senior",
+    "question": "Khi triển khai nhiều adapter LoRA cho nhiều tác vụ khác nhau trên cùng một base LLM, làm sao tối ưu bộ nhớ và chi phí phục vụ?",
+    "expected_points": ["Giữ duy nhất 1 bản sao trọng số base model trong VRAM và nạp động các adapter LoRA nhỏ (Multi-LoRA serving trong vLLM/S-LoRA)", "Định tuyến request theo adapter_id và batch chung phần tính toán base model", "Tránh merge cứng từng model riêng lẻ gây nhân bản dung lượng GPU và khó cập nhật"],
+    "keywords": ["LoRA", "QLoRA", "vLLM", "Serving", "MLOps"]
+  },
+  {
+    "id": "mlops_05",
+    "topic": "MLOps & Serving",
+    "difficulty": "Middle",
+    "question": "Data Drift và Concept Drift biểu hiện thế nào trong ứng dụng AI/LLM thực tế và bạn thiết lập cảnh báo sớm bằng cách nào?",
+    "expected_points": ["Data drift là phân bố câu hỏi đầu vào thay đổi (chủ đề mới, độ dài tăng); Concept drift là đáp án đúng thay đổi theo chính sách/thời gian", "Theo dõi tỷ lệ truy vấn có điểm retrieval similarity thấp, tỷ lệ fallback/từ chối trả lời và phản hồi tiêu cực của người dùng", "Lấy mẫu định kỳ các phiên production để chấm lại bằng tập kiểm thử và kích hoạt cập nhật tri thức hoặc fine-tune"],
+    "keywords": ["Drift", "Monitoring", "MLOps", "Observability", "Production"]
+  },
+  {
+    "id": "mlops_06",
+    "topic": "MLOps & Serving",
+    "difficulty": "Middle",
+    "question": "Quy trình CI/CD và phát hành an toàn (Canary/Rollback) cho một hệ thống LLM gồm prompt, model và dữ liệu RAG cần quản lý những gì?",
+    "expected_points": ["Quản lý phiên bản (versioning) riêng cho prompt template, model weights/tag và snapshot của vector index", "Chạy bộ unit test và offline eval tự động trước khi đẩy bản mới lên staging", "Phát hành Canary (5–10% traffic), theo dõi tỷ lệ lỗi JSON/latency/feedback và có cơ chế rollback ngay lập tức"],
+    "keywords": ["CI/CD", "Canary", "MLOps", "Versioning", "Rollback"]
+  },
+  {
+    "id": "mlops_07",
+    "topic": "MLOps & Serving",
+    "difficulty": "Junior",
+    "question": "Khi bắt buộc phải chạy suy luận (inference) mô hình AI trên CPU thay vì GPU, những kỹ thuật nào giúp giảm độ trễ thực tế?",
+    "expected_points": ["Xuất mô hình sang runtime tối ưu CPU như ONNX Runtime, CTranslate2 hoặc llama.cpp với tập lệnh AVX2/AVX-512", "Lượng tử hóa INT8/Q4 và chọn kiến trúc nhỏ gọn (MiniLM, Piper ONNX, Whisper small/turbo int8)", "Giữ mô hình nạp sẵn trong bộ nhớ (in-process singleton), giới hạn số luồng CPU hợp lý tránh tranh chấp context switch"],
+    "keywords": ["ONNX", "CTranslate2", "CPU", "Latency", "Inference"]
+  },
+  {
+    "id": "mlops_08",
+    "topic": "MLOps & Serving",
+    "difficulty": "Senior",
+    "question": "Khi triển khai GPU serving trên Kubernetes hoặc Ray Serve, bài toán cold-start khi autoscale và cách giảm thiểu là gì?",
+    "expected_points": ["Cold-start chậm do phải kéo container image lớn và tải trọng số mô hình nhiều GB từ mạng vào GPU VRAM", "Giảm thiểu bằng cách mount trọng số từ bộ nhớ cục bộ/NFS nhanh hoặc dùng image streaming, tách nhỏ container base", "Autoscale theo độ dài hàng đợi request/GPU utilization kèm ngưỡng min-replicas ấm trong giờ cao điểm"],
+    "keywords": ["Kubernetes", "Ray", "Autoscaling", "Cold Start", "MLOps"]
+  },
+  {
+    "id": "sys_01",
+    "topic": "AI System Design",
+    "difficulty": "Middle",
+    "question": "Tại sao Rate Limiting cho API gọi LLM nên tính theo cả số request lẫn số token (token-bucket) thay vì chỉ đếm số request?",
+    "expected_points": ["Chi phí tính toán GPU và thời gian xử lý phụ thuộc mạnh vào tổng số input + output token, không đều giữa các request", "Một người dùng gửi prompt dài vài chục nghìn token có thể chiếm hết KV Cache và làm nghẽn hệ thống", "Áp dụng token-bucket trên Redis theo tenant_id kết hợp giới hạn max_tokens mỗi lượt"],
+    "keywords": ["Rate Limiting", "Redis", "System Design", "LLM", "Quota"]
+  },
+  {
+    "id": "sys_02",
+    "topic": "AI System Design",
+    "difficulty": "Middle",
+    "question": "Khi một tác vụ AI chạy lâu (ví dụ phân tích PDF lớn hoặc chấm Rubric cuối buổi mất 30–60 giây), nên thiết kế luồng xử lý bất đồng bộ thế nào?",
+    "expected_points": ["Trả ngay job_id (HTTP 202 Accepted) từ FastAPI và đẩy tác vụ vào hàng đợi (Celery/Redis hoặc Kafka) cho worker xử lý", "Client cập nhật tiến độ qua polling nhẹ, SSE hoặc WebSocket thay vì giữ kết nối HTTP dài dễ timeout", "Lưu trạng thái job và kết quả vào DB/Redis có TTL kèm cơ chế retry có idempotency key"],
+    "keywords": ["Async", "Celery", "Redis", "Kafka", "System Design"]
+  },
+  {
+    "id": "sys_03",
+    "topic": "AI System Design",
+    "difficulty": "Senior",
+    "question": "Thiết kế cơ chế Fallback và Circuit Breaker thế nào khi dịch vụ LLM (local hoặc API) bị chậm, timeout hoặc trả về JSON sai định dạng?",
+    "expected_points": ["Đặt timeout chặt và retry có exponential backoff chỉ cho lỗi tạm thời (5xx/timeout), tránh retry vô hạn gây bão tải", "Circuit Breaker tự động ngắt gọi model đang lỗi liên tục để chuyển sang model nhẹ hơn hoặc nhánh ước lượng dự phòng an toàn", "Với JSON sai định dạng, áp dụng parser khôi phục + schema validation (Pydantic) trước khi fallback"],
+    "keywords": ["Circuit Breaker", "Fallback", "Pydantic", "Reliability", "System Design"]
+  },
+  {
+    "id": "sys_04",
+    "topic": "AI System Design",
+    "difficulty": "Middle",
+    "question": "Semantic Cache (cache theo độ tương đồng vector trên Redis) hoạt động ra sao và rủi ro lớn nhất khi áp dụng cho chatbot là gì?",
+    "expected_points": ["Embed câu hỏi đầu vào và tìm trong cache các câu hỏi đã trả lời có cosine similarity vượt ngưỡng cao (vd > 0.95)", "Giảm mạnh độ trễ và chi phí LLM cho các câu hỏi lặp lại khác cách diễn đạt", "Rủi ro trả nhầm câu trả lời cho câu hỏi khác chi tiết nhỏ (phủ định, con số, ngữ cảnh hội thoại trước) hoặc dữ liệu đã cũ nên cần ngưỡng chặt và TTL/invalidation"],
+    "keywords": ["Semantic Cache", "Redis", "Vector", "Latency", "System Design"]
+  },
+  {
+    "id": "sys_05",
+    "topic": "AI System Design",
+    "difficulty": "Senior",
+    "question": "Làm sao kiểm soát chi phí và độ trễ bằng kiến trúc định tuyến model phân tầng (Tiered Model Routing) trong hệ thống AI nhiều tác vụ?",
+    "expected_points": ["Dùng bộ phân loại nhẹ hoặc rule-based ở đầu vào để xử lý câu hỏi đơn giản/xã giao mà không cần gọi LLM lớn", "Định tuyến tác vụ dễ (phân loại, sửa lỗi ASR, hỏi đáp nhanh) sang model nhỏ (3B–7B) và chỉ đẩy tác vụ suy luận sâu/chấm điểm sang model mạnh hơn", "Theo dõi chi phí trên mỗi phiên và tỷ lệ nâng cấp tầng để điều chỉnh ngưỡng định tuyến"],
+    "keywords": ["Model Routing", "Cost Control", "Latency", "LLM", "System Design"]
+  },
+  {
+    "id": "sys_06",
+    "topic": "AI System Design",
+    "difficulty": "Middle",
+    "question": "So sánh Server-Sent Events (SSE) và WebSocket khi xây dựng giao diện chat AI có streaming token hoặc truyền âm thanh thời gian thực?",
+    "expected_points": ["SSE là kết nối HTTP một chiều server -> client, đơn giản, tự reconnect, rất phù hợp cho streaming chữ từ LLM", "WebSocket là kết nối song công hai chiều (full-duplex), phù hợp khi cần vừa đẩy audio chunk từ micro lên vừa nhận audio TTS trả về (Voice AI thời gian thực)", "Cả hai đều cần xử lý timeout ở reverse proxy (Nginx/Cloudflare) và hủy sinh token khi client ngắt kết nối"],
+    "keywords": ["SSE", "WebSocket", "Streaming", "FastAPI", "System Design"]
+  },
+  {
+    "id": "sys_07",
+    "topic": "AI System Design",
+    "difficulty": "Senior",
+    "question": "Khi AI Agent được phép gọi công cụ truy vấn database hoặc gửi cảnh báo ra ngoài, bạn thiết kế hàng rào an toàn (RBAC & Sandboxing) ra sao?",
+    "expected_points": ["Áp dụng nguyên tắc đặc quyền tối thiểu: tài khoản DB của agent chỉ có quyền read-only và giới hạn bảng/dòng trả về", "Kiểm tra tham số tool bằng schema nghiêm ngặt (Pydantic), chặn SQL injection và yêu cầu xác nhận con người (human-in-the-loop) cho hành động ghi/gửi cảnh báo nhạy cảm", "Ghi audit log đầy đủ mọi lệnh gọi tool kèm user_id và kết quả trả về"],
+    "keywords": ["RBAC", "Sandboxing", "Agent", "Security", "System Design"]
+  },
+  {
+    "id": "sys_08",
+    "topic": "AI System Design",
+    "difficulty": "Senior",
+    "question": "Khi mở rộng hệ thống Web phỏng vấn AI từ 1 tiến trình đơn lẻ (in-memory session) lên nhiều worker/server, những điểm nghẽn trạng thái nào cần tách ra?",
+    "expected_points": ["Chuyển trạng thái phiên hội thoại (memory, turns) từ dict trong RAM sang Redis hoặc PostgreSQL để nhiều worker dùng chung và không mất khi restart", "Tách file audio tạm từ ổ đĩa cục bộ sang object storage (S3/MinIO) có chính sách tự dọn dẹp", "Tách riêng dịch vụ suy luận nặng (STT/LLM/TTS) khỏi lớp Web API để scale độc lập từng thành phần"],
+    "keywords": ["Scalability", "Redis", "PostgreSQL", "FastAPI", "System Design"]
   }
 ]

@@ -1,0 +1,30 @@
+{
+  "timestamp": "2026-12-20T17:17:11",
+  "rag": {
+    "question_bank_size": 80,
+    "eval_queries": 15,
+    "top_k": 5,
+    "dense_available": true,
+    "cold_load_sec": 8.354,
+    "modes": {
+      "bm25": {
+        "mode": "bm25",
+        "recall_at_k": 0.9833,
+        "mrr_at_k": 1.0,
+        "warm_query_ms": 0.33
+      },
+      "dense": {
+        "mode": "dense",
+        "recall_at_k": 0.9611,
+        "mrr_at_k": 1.0,
+        "warm_query_ms": 13.99
+      },
+      "hybrid": {
+        "mode": "hybrid",
+        "recall_at_k": 0.9833,
+        "mrr_at_k": 1.0,
+        "warm_query_ms": 14.48
+      }
+    }
+  }
+}

@@ -3,8 +3,13 @@ from dataclasses import dataclass, field
 import requests
 from pydantic import BaseModel, Field
 
-from src.config import OLLAMA_BASE_URL, OLLAMA_MODEL
-from src.rag.retriever import extract_tech_keywords
+from src.config import (
+    DYNAMIC_CV_QUESTION_COUNT,
+    ENABLE_DYNAMIC_CV_PLANNER,
+    OLLAMA_BASE_URL,
+    OLLAMA_MODEL,
+)
+from src.rag.retriever import QuestionItem, extract_tech_keywords
 
 ANALYZER_SYSTEM = """Bạn là CV-JD Analyzer Agent trong hệ thống phỏng vấn kỹ thuật IT.
 Nhiệm vụ: Đọc CV ứng viên và JD (Job Description), sau đó trả về DUY NHẤT một đối tượng JSON hợp lệ theo đúng cấu trúc sau:
@@ -141,3 +146,96 @@ def analyze_cv_jd(
             used_fallback=True,
             error_detail=f"{type(exc).__name__}: {exc}",
         )
+
+
+DYNAMIC_PLANNER_SYSTEM = """Bạn là Technical Interview Planner.
+Nhiệm vụ: Sinh các câu hỏi phỏng vấn kỹ thuật chuyên sâu bám sát dự án trong CV và skill gaps của ứng viên.
+Trả về DUY NHẤT một đối tượng JSON hợp lệ theo cấu trúc:
+{
+  "questions": [
+    {
+      "topic": "Tên chủ đề ngắn gọn",
+      "difficulty": "Middle",
+      "question": "1 câu hỏi tình huống/kiến trúc bằng tiếng Việt gắn trực tiếp với dự án/kỹ năng trong CV",
+      "expected_points": ["Ý chuẩn kỹ thuật 1", "Ý chuẩn kỹ thuật 2", "Ý chuẩn kỹ thuật 3"],
+      "keywords": ["Keyword1", "Keyword2", "Keyword3"]
+    }
+  ]
+}
+KHÔNG giải thích ngoài JSON."""
+
+
+def generate_dynamic_questions(
+    analysis: CVJDAnalysis,
+    cv_text: str = "",
+    jd_text: str = "",
+    count: int | None = None,
+    enabled: bool | None = None,
+) -> list[QuestionItem]:
+    """Sinh thêm câu hỏi động từ CV/JD và skill_gaps (chỉ chạy khi bật cờ ENABLE_DYNAMIC_CV_PLANNER)."""
+    is_enabled = ENABLE_DYNAMIC_CV_PLANNER if enabled is None else bool(enabled)
+    if not is_enabled:
+        return []
+    if not (cv_text or "").strip() and not (jd_text or "").strip():
+        return []
+
+    target_n = max(1, min(5, DYNAMIC_CV_QUESTION_COUNT if count is None else int(count)))
+    prompt = (
+        f"Số câu hỏi cần sinh: {target_n}\n"
+        f"Tóm tắt ứng viên: {analysis.candidate_summary}\n"
+        f"Kỹ năng khớp: {', '.join(analysis.skills_matched) or 'Không rõ'}\n"
+        f"Skill gaps cần khai thác: {', '.join(analysis.skill_gaps) or 'Không rõ'}\n"
+        f"Từ khóa công nghệ: {', '.join(analysis.tech_keywords)}\n"
+        f"Trích đoạn CV: {(cv_text or '')[:1200]}\n"
+        f"Trích đoạn JD: {(jd_text or '')[:800]}\n"
+        "Hãy sinh JSON các câu hỏi kỹ thuật đào sâu vào dự án và lỗ hổng kỹ năng trên:"
+    )
+
+    try:
+        resp = requests.post(
+            f"{OLLAMA_BASE_URL}/api/chat",
+            json={
+                "model": OLLAMA_MODEL,
+                "format": "json",
+                "messages": [
+                    {"role": "system", "content": DYNAMIC_PLANNER_SYSTEM},
+                    {"role": "user", "content": prompt},
+                ],
+                "stream": False,
+                "options": {"temperature": 0.2, "num_predict": 600},
+            },
+            timeout=90,
+        )
+        resp.raise_for_status()
+        data = _parse_json_object(resp.json()["message"]["content"])
+        raw_qs = data.get("questions", [])
+        if not isinstance(raw_qs, list):
+            return []
+
+        items: list[QuestionItem] = []
+        for idx, item in enumerate(raw_qs[:target_n], 1):
+            if not isinstance(item, dict):
+                continue
+            q_text = str(item.get("question", "")).strip()
+            if not q_text:
+                continue
+            topic = str(item.get("topic", "CV Project")).strip() or "CV Project"
+            diff = str(item.get("difficulty", "Middle")).strip()
+            if diff not in ("Junior", "Middle", "Senior"):
+                diff = "Middle"
+            exp_pts = _ensure_str_list(item.get("expected_points"))[:4]
+            kws = _ensure_str_list(item.get("keywords"))[:5] or extract_tech_keywords(q_text)[:4]
+            items.append(
+                QuestionItem(
+                    id=f"dyn_{idx:02d}",
+                    topic=topic,
+                    difficulty=diff,
+                    question=q_text,
+                    expected_points=exp_pts or ["Phân tích kiến trúc, trade-off và rủi ro triển khai thực tế"],
+                    keywords=kws or [topic],
+                    score=1.0,
+                )
+            )
+        return items
+    except Exception:
+        return []

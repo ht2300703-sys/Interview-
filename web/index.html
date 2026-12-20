@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1114">
+  <title>CS311 Voice Interview Studio — 100% Local</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-stage">Chuyển đến khu vực phỏng vấn</a>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="studio-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" x2="12" y1="19" y2="22"/>
+        </svg>
+      </div>
+      <div class="brand-text min-w-0">
+        <h1 class="app-title">Voice Interview Studio</h1>
+        <p class="app-subtitle">Phỏng vấn kỹ thuật đa tác nhân chạy cục bộ</p>
+      </div>
+    </div>
+
+    <div class="topbar-status" aria-live="polite">
+      <span id="ollama-pill" class="status-pill status-checking">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="ollama-status-text">Đang kiểm tra Ollama…</span>
+      </span>
+      <span id="turn-pill" class="status-pill status-neutral tabular-nums">0 lượt</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button type="button" id="toggle-setup-btn" class="btn btn-ghost" aria-expanded="true" aria-controls="setup-panel">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/>
+          <line x1="16" y1="17" x2="8" y2="17"/>
+        </svg>
+        <span>Hồ sơ CV/JD</span>
+      </button>
+      <button type="button" id="evaluate-btn" class="btn btn-secondary" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M3 3v18h18"/>
+          <path d="m19 9-5 5-4-4-3 3"/>
+        </svg>
+        <span>Chấm điểm Rubric</span>
+      </button>
+      <button type="button" id="reset-btn" class="btn btn-ghost" aria-label="Làm mới phiên phỏng vấn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        <span class="hide-sm">Phiên mới</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- LEFT COLUMN: Interview Stage & Studio Recording Console -->
+    <main id="main-stage" class="stage-col">
+      <!-- Collapsible CV/JD Setup -->
+      <section id="setup-panel" class="panel setup-panel" aria-label="Thiết lập vị trí, CV và JD">
+        <div class="panel-header">
+          <h2 class="panel-title">Thiết lập phiên phỏng vấn</h2>
+          <span id="rag-bank-meta" class="meta-text tabular-nums">Kho 80 câu hỏi RAG 2.0</span>
+        </div>
+        <form id="start-form" class="setup-form" novalidate>
+          <div class="form-row">
+            <div class="field grow">
+              <label for="role-input">Vị trí phỏng vấn</label>
+              <input
+                id="role-input"
+                name="role_topic"
+                type="text"
+                autocomplete="off"
+                value="AI Engineer (RAG, LLM, Python, Docker, Redis)"
+                placeholder="Ví dụ: AI Engineer (RAG, LLM, Python)…"
+              >
+            </div>
+            <div class="field file-field">
+              <label for="cv-file">CV ứng viên (PDF — tùy chọn)</label>
+              <input id="cv-file" name="cv_file" type="file" accept=".pdf,application/pdf">
+            </div>
+          </div>
+          <div class="field">
+            <label for="jd-input">Mô tả công việc JD (tùy chọn)</label>
+            <textarea
+              id="jd-input"
+              name="jd_text"
+              rows="2"
+              autocomplete="off"
+              placeholder="Dán yêu cầu JD: Python, RAG 2.0, tối ưu latency LLM, Docker…"
+            ></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" id="start-btn" class="btn btn-primary">
+              <span>Phân tích CV/JD &amp; Bắt đầu phỏng vấn</span>
+            </button>
+            <p id="setup-error" class="inline-error" role="alert" hidden></p>
+          </div>
+        </form>
+      </section>
+
+      <!-- Active Question Strip -->
+      <div id="topic-strip" class="topic-strip" hidden>
+        <div class="topic-strip-main min-w-0">
+          <span id="active-topic-badge" class="topic-chip">Khởi động</span>
+          <span id="active-diff-badge" class="diff-chip">Giới thiệu</span>
+          <span id="active-question-hint" class="topic-hint truncate">Giới thiệu bản thân và dự án kỹ thuật tâm đắc nhất.</span>
+        </div>
+      </div>
+
+      <!-- Conversation Transcript -->
+      <section class="transcript-section" aria-label="Hội thoại phỏng vấn">
+        <div id="transcript-list" class="transcript-list" aria-live="polite">
+          <div id="empty-state" class="empty-state">
+            <div class="empty-icon" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" x2="12" y1="19" y2="22"/>
+              </svg>
+            </div>
+            <h2 class="empty-title">Sẵn sàng bắt đầu buổi phỏng vấn kỹ thuật</h2>
+            <p class="empty-desc">
+              Chọn vị trí hoặc tải CV PDF ở phía trên rồi bấm <strong>Phân tích CV/JD &amp; Bắt đầu phỏng vấn</strong>. Bạn có thể trả lời trực tiếp bằng micro, tải file ghi âm hoặc nhập văn bản dự phòng.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Signature Element: Studio Recording Console -->
+      <section class="console" aria-label="Bảng điều khiển ghi âm và phản hồi">
+        <div id="console-alert" class="console-alert" role="status" aria-live="polite" hidden></div>
+
+        <div class="console-main">
+          <button
+            type="button"
+            id="record-btn"
+            class="rec-btn"
+            aria-label="Bắt đầu ghi âm câu trả lời"
+            aria-pressed="false"
+            disabled
+          >
+            <svg class="icon-mic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" x2="12" y1="19" y2="22"/>
+            </svg>
+            <svg class="icon-stop" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2"/>
+            </svg>
+          </button>
+
+          <div class="waveform-wrap min-w-0">
+            <div class="waveform-meta">
+              <span id="rec-state-label" class="rec-state-label">Bắt đầu phiên để kích hoạt micro</span>
+              <span id="rec-timer" class="rec-timer tabular-nums">00:00</span>
+            </div>
+            <canvas id="waveform-canvas" class="waveform-canvas" width="520" height="44" aria-hidden="true"></canvas>
+          </div>
+
+          <div class="audio-playback">
+            <audio id="ai-audio-player" controls preload="none" aria-label="Giọng nói phản hồi của AI Interviewer"></audio>
+          </div>
+        </div>
+
+        <div class="console-controls">
+          <div class="control-group">
+            <label for="lang-select" class="sr-only">Ngôn ngữ ASR</label>
+            <select id="lang-select" name="language" class="select-compact" aria-label="Chế độ ngôn ngữ nhận dạng giọng nói">
+              <option value="vi" selected>Việt pha thuật ngữ Anh</option>
+              <option value="auto">Tự động (Việt + Anh)</option>
+              <option value="en">Tiếng Anh (English)</option>
+            </select>
+
+            <label class="toggle-label" for="post-corr-toggle">
+              <input id="post-corr-toggle" name="use_post_correction" type="checkbox" checked>
+              <span>Post-Correction IT</span>
+            </label>
+          </div>
+
+          <div class="control-group">
+            <label id="audio-upload-label" class="btn btn-compact btn-ghost file-trigger is-disabled" for="audio-upload-input" aria-disabled="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span>Tải audio</span>
+            </label>
+            <input id="audio-upload-input" type="file" accept="audio/*" hidden disabled>
+
+            <select id="sample-select" class="select-compact" aria-label="Chọn file audio mẫu để chạy thử">
+              <option value="">Mẫu audio có sẵn…</option>
+            </select>
+            <button type="button" id="run-sample-btn" class="btn btn-compact btn-ghost" disabled>Chạy mẫu</button>
+          </div>
+        </div>
+
+        <!-- Text Fallback Bar -->
+        <form id="text-form" class="text-fallback-form" novalidate>
+          <label for="text-input" class="sr-only">Nhập câu trả lời bằng văn bản khi không có micro</label>
+          <input
+            id="text-input"
+            name="text"
+            type="text"
+            autocomplete="off"
+            placeholder="Nhập câu trả lời dự phòng khi không có mic (nhấn Enter để gửi)…"
+            disabled
+          >
+          <button type="submit" id="text-send-btn" class="btn btn-primary btn-compact" disabled>Gửi</button>
+        </form>
+      </section>
+    </main>
+
+    <!-- RIGHT COLUMN: Live Telemetry & Inspection Dock -->
+    <aside class="inspector-col" aria-label="Bảng theo dõi ASR, giọng nói, độ trễ và RAG">
+      <!-- 1. Live ASR Diff -->
+      <section class="panel telemetry-card" aria-labelledby="asr-heading">
+        <div class="panel-header">
+          <h2 id="asr-heading" class="panel-title">So sánh ASR &amp; Post-Correction</h2>
+          <span id="asr-lang-badge" class="meta-pill">Chờ lượt nói</span>
+        </div>
+        <div id="asr-diff-body" class="asr-diff-body">
+          <p class="muted-placeholder">Bản ghi âm thô (Raw ASR) và bản chuẩn hóa thuật ngữ IT sẽ hiển thị tại đây sau mỗi lượt trả lời.</p>
+        </div>
+      </section>
+
+      <!-- 2. Speech Metrics -->
+      <section class="panel telemetry-card" aria-labelledby="speech-heading">
+        <div class="panel-header">
+          <h2 id="speech-heading" class="panel-title">Chỉ số giọng nói</h2>
+          <span id="speech-duration-badge" class="meta-text tabular-nums">0.0s</span>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-tile">
+            <span class="metric-label">Tốc độ nói</span>
+            <strong id="metric-wpm" class="metric-value tabular-nums">—</strong>
+            <span class="metric-sub">Chuẩn 110–150 WPM</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">Khoảng lặng</span>
+            <strong id="metric-pause" class="metric-value tabular-nums">—</strong>
+            <span class="metric-sub">Tốt &lt; 30%</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">Từ đệm</span>
+            <strong id="metric-fillers" class="metric-value tabular-nums">—</strong>
+            <span class="metric-sub">“à”, “ờm”, “kiểu như”…</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Pipeline Latency -->
+      <section class="panel telemetry-card" aria-labelledby="latency-heading">
+        <div class="panel-header">
+          <h2 id="latency-heading" class="panel-title">Độ trễ từng khâu (Local)</h2>
+          <strong id="latency-total" class="latency-total tabular-nums">—</strong>
+        </div>
+        <div class="latency-bar-track" aria-hidden="true">
+          <div id="bar-stt" class="latency-seg seg-stt" style="width: 0%"></div>
+          <div id="bar-corr" class="latency-seg seg-corr" style="width: 0%"></div>
+          <div id="bar-llm" class="latency-seg seg-llm" style="width: 0%"></div>
+          <div id="bar-tts" class="latency-seg seg-tts" style="width: 0%"></div>
+        </div>
+        <div class="latency-legend tabular-nums">
+          <span><i class="dot seg-stt" aria-hidden="true"></i>STT <strong id="lat-stt">0.0s</strong></span>
+          <span><i class="dot seg-corr" aria-hidden="true"></i>Post-Corr <strong id="lat-corr">0.0s</strong></span>
+          <span><i class="dot seg-llm" aria-hidden="true"></i>LLM <strong id="lat-llm">0.0s</strong></span>
+          <span><i class="dot seg-tts" aria-hidden="true"></i>TTS <strong id="lat-tts">0.0s</strong></span>
+        </div>
+      </section>
+
+      <!-- 4. CV/JD Analysis, RAG 2.0 & Episodic Memory -->
+      <section class="panel telemetry-card inspector-rag" aria-labelledby="rag-heading">
+        <div class="panel-header">
+          <h2 id="rag-heading" class="panel-title">CV/JD, RAG 2.0 &amp; Bộ nhớ</h2>
+          <span id="rag-mode-badge" class="meta-text">Hybrid RRF</span>
+        </div>
+        <div id="rag-context-body" class="rag-context-body">
+          <p class="muted-placeholder">Sau khi phân tích CV/JD, danh sách Skill Gaps, Whisper Hotwords và câu hỏi truy xuất từ RAG 2.0 sẽ hiển thị tại đây.</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- Rubric Evaluation Modal -->
+  <dialog id="rubric-dialog" class="studio-dialog" aria-labelledby="rubric-dialog-title">
+    <div class="dialog-header">
+      <div>
+        <h2 id="rubric-dialog-title" class="dialog-title">Báo cáo Đánh giá Rubric &amp; Speech Coach</h2>
+        <p id="rubric-meta" class="dialog-subtitle tabular-nums"></p>
+      </div>
+      <div class="dialog-header-actions">
+        <button type="button" id="copy-rubric-btn" class="btn btn-compact btn-ghost">Sao chép Markdown</button>
+        <button type="button" id="close-rubric-btn" class="btn btn-compact btn-ghost" aria-label="Đóng báo cáo Rubric">Đóng</button>
+      </div>
+    </div>
+    <div id="rubric-body" class="dialog-body"></div>
+  </dialog>
+
+  <!-- Confirm Reset Dialog -->
+  <dialog id="reset-dialog" class="studio-dialog studio-dialog-sm" aria-labelledby="reset-dialog-title">
+    <div class="dialog-header">
+      <h2 id="reset-dialog-title" class="dialog-title">Làm mới phiên phỏng vấn?</h2>
+    </div>
+    <div class="dialog-body">
+      <p class="confirm-text">Toàn bộ lịch sử hội thoại, chỉ số giọng nói và bộ nhớ lượt hiện tại sẽ bị xóa để bắt đầu buổi mới.</p>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="cancel-reset-btn" class="btn btn-ghost">Hủy</button>
+      <button type="button" id="confirm-reset-btn" class="btn btn-danger">Xác nhận làm mới</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
