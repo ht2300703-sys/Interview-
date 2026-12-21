@@ -311,10 +311,23 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
         resolved_lvl = infer_candidate_level(f"{memory.role_topic} {joined_answers}") or "junior"
     _, lvl_profile = get_level_profile(resolved_lvl)
 
+    phase_notes = []
+    if getattr(memory, "behavioral_done", False):
+        phase_notes.append("đã qua pha Behavioral (STAR)")
+    if getattr(memory, "motivation_done", False):
+        phase_notes.append("đã trao đổi Động lực/Mức độ khớp")
+    if getattr(memory, "candidate_asked_question", False):
+        phase_notes.append("ứng viên chủ động đặt câu hỏi ngược ở cuối buổi")
+    phase_summary = (
+        "\nTiến trình phỏng vấn: " + ", ".join(phase_notes) + "."
+        if phase_notes
+        else ""
+    )
+
     user_prompt = (
         f"Vị trí phỏng vấn: {memory.role_topic}\n"
         f"Cấp độ kỳ vọng: {lvl_profile['label']} — {lvl_profile['evaluator_instruction']}\n"
-        f"{voice_summary}{running_summary}{flag_summary}\n\n"
+        f"{voice_summary}{running_summary}{phase_summary}{flag_summary}\n\n"
         f"=== TRANSCRIPT ===\n" + "\n\n".join(transcript_lines)
     )
 

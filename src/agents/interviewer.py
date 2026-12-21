@@ -52,13 +52,68 @@ _CLOSING_PHRASES = (
 )
 
 _CLOSING_REPLY = (
-    "Cảm ơn bạn đã hoàn thành buổi phỏng vấn hôm nay. Mình đã ghi nhận đầy đủ các câu trả lời và đánh giá từng mảng năng lực của bạn, "
-    "bạn có thể bấm nút Đánh giá kết thúc để xem báo cáo Rubric chi tiết nhé."
+    "Cảm ơn bạn đã tham gia buổi phỏng vấn hôm nay. "
+    "Bộ phận tuyển dụng sẽ tổng hợp đánh giá và phản hồi kết quả cho bạn trong vòng 3 đến 5 ngày làm việc. "
+    "Bạn có thể bấm nút Đánh giá kết thúc để xem báo cáo Rubric chi tiết nhé."
 )
 _WRAP_UP_PROMPT_REPLY = (
-    "Phần trao đổi kỹ thuật hôm nay đến đây là đủ tín hiệu rồi, cảm ơn bạn đã chia sẻ rất thẳng thắn. "
-    "Trước khi kết thúc buổi phỏng vấn, bạn có câu hỏi nào muốn hỏi thêm về team hoặc vị trí này không?"
+    "Mình đã nắm khá rõ về nền tảng chuyên môn, cách làm việc và định hướng của bạn. "
+    "Trước khi kết thúc, bạn có câu hỏi nào dành cho mình về vị trí, sản phẩm hoặc quy trình làm việc của team không?"
 )
+
+_BEHAVIORAL_QUESTIONS: dict[str, str] = {
+    "intern_fresher": (
+        "Chuyển sang phần kỹ năng làm việc nhóm: hãy kể về một lần trong đồ án hoặc cuộc thi nhóm xảy ra bất đồng ý kiến "
+        "hoặc trễ tiến độ, chính bạn đã xử lý tình huống đó thế nào và kết quả ra sao?"
+    ),
+    "default": (
+        "Chuyển sang phần tình huống thực tế: hãy kể về một lần bạn gặp bất đồng kỹ thuật với đồng đội hoặc đối mặt với deadline gấp/sự cố sản phẩm, "
+        "cụ thể bạn đã hành động thế nào và kết quả đạt được ra sao?"
+    ),
+}
+
+_MOTIVATION_QUESTION = (
+    "Chuyển sang phần trao đổi về mức độ phù hợp: điều gì khiến bạn quan tâm tới vị trí này, "
+    "định hướng 1 đến 2 năm tới của bạn là gì, và thời gian bạn có thể bắt đầu công việc cũng như hình thức làm việc mong muốn ra sao?"
+)
+
+_STAR_ACTION_RE = re.compile(
+    r"\b(?:em\s+(?:đã|trực\s+tiếp|chủ\s+động|đề\s+xuất|ngồi\s+lại|chia\s+lại|viết|sửa|trao\s+đổi|thống\s+nhất)|"
+    r"tôi\s+(?:đã|trực\s+tiếp|chủ\s+động|đề\s+xuất|sửa|trao\s+đổi))\b",
+    flags=re.IGNORECASE,
+)
+_STAR_RESULT_RE = re.compile(
+    r"\b(?:kết\s+quả|cuối\s+cùng|nhờ\s+vậy|sau\s+đó|kịp\s+deadline|đúng\s+hạn|giảm\s+được|tăng\s+lên|rút\s+ra|bài\s+học|thành\s+công)\b",
+    flags=re.IGNORECASE,
+)
+_NO_QUESTION_RE = re.compile(
+    r"\b(?:không\s+có\s+câu\s+hỏi|hết\s+rồi|không\s+còn\s+gì|dạ\s+không\b|em\s+không\s+hỏi)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _check_star_sufficiency(text: str) -> tuple[bool, list[str]]:
+    """Kiểm tra nhanh câu trả lời hành vi đã đủ Action & Result theo mô hình STAR chưa."""
+    src = (text or "").strip()
+    missing: list[str] = []
+    if not _STAR_ACTION_RE.search(src):
+        missing.append("hành động cụ thể của chính bạn (Action)")
+    if not _STAR_RESULT_RE.search(src):
+        missing.append("kết quả thực tế hoặc bài học rút ra (Result)")
+    sufficient = (len(missing) == 0) and (len(src.split()) >= 25)
+    return sufficient, missing
+
+
+def _has_real_project_signal(analysis: CVJDAnalysis | None, user_text: str = "") -> bool:
+    if analysis and getattr(analysis, "projects", None):
+        return True
+    low = (user_text or "").lower()
+    return bool(
+        re.search(
+            r"\b(?:dự\s*án|đồ\s*án|project|hệ\s*thống|ứng\s*dụng|chatbot|microservice|deploy|production|web\s+bán\s+hàng)\b",
+            low,
+        )
+    )
 _UNSET = object()
 
 _COLLECTIVE_WE_RE = re.compile(r"\b(?:tụi\s*em|bên\s*em|nhóm\s*em|team\s*em|chúng\s*em)\b", flags=re.IGNORECASE)
@@ -247,7 +302,13 @@ class InterviewerAgent:
             extra += f"\nCấp độ ứng viên: {profile['label']}.\nĐịnh hướng độ sâu: {profile['interviewer_instruction']}"
         if self.memory.analysis:
             gaps = ", ".join(self.memory.analysis.skill_gaps) or "Không rõ"
-            extra += f"\nTóm tắt ứng viên: {self.memory.analysis.candidate_summary}\nSkill gaps cần khai thác: {gaps}"
+            projects = ", ".join(getattr(self.memory.analysis, "projects", []) or [])
+            proj_line = (
+                f"\nDự án thực tế trong CV cần xác thực: {projects}. Ưu tiên hỏi xoáy vào kiến trúc, vai trò cá nhân và sự cố trong các dự án này."
+                if projects
+                else "\nCV chưa nêu rõ dự án thực tế: nếu ứng viên còn mới, ưu tiên kiểm tra kiến thức nền tảng cốt lõi."
+            )
+            extra += f"\nTóm tắt ứng viên: {self.memory.analysis.candidate_summary}{proj_line}\nSkill gaps cần khai thác: {gaps}"
         self.memory.history = [
             {
                 "role": "system",
@@ -530,8 +591,36 @@ class InterviewerAgent:
             self.memory.history.append({"role": "assistant", "content": msg})
             return msg, round(time.perf_counter() - t0, 2)
 
-        # Pha 4 (Wrap-up): sau khi ứng viên trả lời câu hỏi Q&A cuối cùng -> Interviewer đóng phiên
+        # Pha 5 (Giải đáp & Kết thúc): nếu ứng viên đặt câu hỏi ngược -> LLM trả lời thật + hẹn kết quả
         if self.memory.phase == "wrap_up" or self.memory.wrap_up_asked:
+            has_candidate_q = bool(user_text.strip()) and not _NO_QUESTION_RE.search(user_text) and (
+                "?" in user_text or len(user_text.split()) >= 5
+            )
+            if has_candidate_q:
+                self.memory.candidate_asked_question = True
+                qa_guidance = (
+                    "Ứng viên vừa đặt câu hỏi ngược ở cuối buổi phỏng vấn. "
+                    "Hãy giải đáp ngắn gọn, thực tế và lịch sự (2–3 câu) với vai trò đại diện team kỹ thuật/tuyển dụng, "
+                    "sau đó thông báo HR sẽ phản hồi kết quả trong 3–5 ngày làm việc và mời ứng viên bấm nút Đánh giá kết thúc. "
+                    "TUYỆT ĐỐI KHÔNG đặt thêm câu hỏi mới."
+                )
+                try:
+                    resp = requests.post(
+                        f"{OLLAMA_BASE_URL}/api/chat",
+                        json={
+                            "model": OLLAMA_MODEL,
+                            "messages": self._build_request_messages(user_text, guidance=qa_guidance),
+                            "stream": False,
+                            "options": {"temperature": 0.5, "num_predict": 200},
+                        },
+                        timeout=120,
+                    )
+                    resp.raise_for_status()
+                    qa_reply = _clean_reply_for_voice(resp.json()["message"]["content"])
+                    if qa_reply:
+                        return _finish_interview(qa_reply, "interviewer_completed")
+                except Exception:
+                    pass
             return _finish_interview(_CLOSING_REPLY, "interviewer_completed")
 
         # Ứng viên chủ động xin dừng sớm: lần 1 dưới min_turns vẫn giữ nhịp hỏi tiếp, lần 2 cho dừng ngay
@@ -573,12 +662,15 @@ class InterviewerAgent:
                 "early_stop_weak",
             )
 
-        # Pha 1 (Warm-up & Ownership): nếu ứng viên dùng nhiều "tụi em/bên em" ở lượt đầu -> hỏi 1 lượt Ownership cá nhân
+        # Pha 1 -> 2 (Xác thực nền tảng): nếu có dự án thực tế & nói nhiều "tụi em" -> hỏi Ownership;
+        # nếu ứng viên Intern/Fresher chưa có dự án thực tế -> bỏ qua Ownership để tập trung sấy kiến thức nền
+        has_project = _has_real_project_signal(self.memory.analysis, user_text)
         if (
             self.memory.phase == "warmup"
             and answered_q is None
             and not self.memory.ownership_probed
             and self.min_turns >= 6
+            and has_project
             and _uses_collective_we(user_text)
         ):
             ownership_reply = (
@@ -590,14 +682,58 @@ class InterviewerAgent:
             self.memory.history.append({"role": "assistant", "content": ownership_reply})
             return ownership_reply, round(time.perf_counter() - t0, 2)
 
-        # Nếu vừa xong Pha 3 (Pressure Check) hoặc sát max_turns -> chủ động chuyển sang Pha 4 (Wrap-up)
-        if self.memory.phase == "pressure" or turn_idx >= self.max_turns - 1:
-            return _enter_wrap_up()
+        # Pha 4 (Động lực & Mức độ khớp) vừa xong -> chuyển sang Pha 5 (Giải đáp & Kết thúc)
+        if self.memory.phase == "motivation":
+            self.memory.motivation_done = True
+            return _enter_wrap_up("Cảm ơn bạn đã chia sẻ rõ về định hướng và kỳ vọng công việc.")
 
-        # Xác định chuyển sang Pha 3 (Pressure Check) hay ở Pha 2 (Deep-Dive Multi-Topic Laddering)
+        # Pha 3 (Behavioral / STAR): kiểm tra độ đủ thông tin (Phase Sufficiency Gate)
+        if self.memory.phase == "behavioral":
+            self.memory.behavioral_turns += 1
+            star_ok, missing_star = _check_star_sufficiency(user_text)
+            # Đủ STAR hoặc đã hỏi 2 lượt -> ngắt pha Behavioral, chuyển ngay sang Pha 4 (Động lực & Mức độ khớp)
+            if star_ok or self.memory.behavioral_turns >= 2 or turn_idx >= self.max_turns - 2:
+                self.memory.behavioral_done = True
+                self.memory.phase = "motivation"
+                self.memory.current_question = None
+                self.memory.current_followups = 0
+                self.memory.ladder_depth = 0
+                mot_reply = f"Cảm ơn chia sẻ của bạn. {_MOTIVATION_QUESTION}"
+                self.memory.history.append({"role": "user", "content": user_text})
+                self.memory.history.append({"role": "assistant", "content": mot_reply})
+                return mot_reply, round(time.perf_counter() - t0, 2)
+            # Thiếu Action hoặc Result -> đào sâu đúng 1 lượt theo STAR
+            miss_txt = " và ".join(missing_star)
+            star_probe = (
+                f"Mình hiểu bối cảnh bạn vừa nêu, nhưng bạn có thể nói rõ hơn về {miss_txt} trong tình huống đó được không?"
+            )
+            self.memory.history.append({"role": "user", "content": user_text})
+            self.memory.history.append({"role": "assistant", "content": star_probe})
+            return star_probe, round(time.perf_counter() - t0, 2)
+
+        # Đủ tín hiệu chuyên môn (Pha 2) hoặc vừa xong Pressure Check -> chuyển sang Pha 3 (Behavioral STAR) nếu chưa hỏi
         projected_topics = set(self.memory.covered_topics)
         if answered_q is not None:
             projected_topics.add(answered_q.topic)
+
+        tech_sufficient = (
+            self.memory.phase == "pressure"
+            or (turn_idx >= max(3, self.min_turns - 2) and (len(projected_topics) >= 2 or turn_idx >= self.min_turns - 1))
+        )
+        if not self.memory.behavioral_done and tech_sufficient and turn_idx < self.max_turns - 1:
+            _record_progress()
+            self.memory.phase = "behavioral"
+            self.memory.current_question = None
+            self.memory.current_followups = 0
+            self.memory.ladder_depth = 0
+            beh_q = _BEHAVIORAL_QUESTIONS.get(self.memory.candidate_level, _BEHAVIORAL_QUESTIONS["default"])
+            self.memory.history.append({"role": "user", "content": user_text})
+            self.memory.history.append({"role": "assistant", "content": beh_q})
+            return beh_q, round(time.perf_counter() - t0, 2)
+
+        # Nếu đã xong các pha hoặc sát max_turns -> chuyển sang Pha 5 (Wrap-up)
+        if self.memory.phase == "pressure" or turn_idx >= self.max_turns - 1:
+            return _enter_wrap_up()
 
         enter_pressure = (
             not self.memory.pressure_asked

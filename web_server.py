@@ -28,6 +28,7 @@ from src.config import (
     ENABLE_DYNAMIC_CV_PLANNER,
     OLLAMA_BASE_URL,
     OLLAMA_MODEL,
+    PLANNER_PROVIDER,
     TMP_AUDIO_DIR,
     WHISPER_DEVICE,
     WHISPER_MODEL,
@@ -131,6 +132,7 @@ def health() -> dict[str, Any]:
         "features": {
             "adaptive_questioning": ENABLE_ADAPTIVE_QUESTIONING,
             "dynamic_cv_planner": ENABLE_DYNAMIC_CV_PLANNER,
+            "planner_provider": PLANNER_PROVIDER,
         },
         "ollama": _check_ollama_status(),
         "samples": _list_sample_audios(),
@@ -156,6 +158,7 @@ async def start_session(
     cv_file: UploadFile | None = File(None),
     adaptive_questioning: bool | None = Form(None),
     dynamic_cv_planner: bool | None = Form(None),
+    planner_provider: str | None = Form(None),
     interview_mode: str = Form("standard"),
     candidate_level: str = Form("auto"),
 ) -> dict[str, Any]:
@@ -200,6 +203,10 @@ async def start_session(
         cv_text=cv_text,
         jd_text=jd_text or "",
         enabled=dynamic_cv_planner,
+        provider=planner_provider,
+        role_topic=role_clean,
+        candidate_level=resolved_level,
+        in_bank=in_bank,
     )
     planned_qs = dynamic_qs + bank_qs
 
@@ -223,10 +230,21 @@ async def start_session(
         candidate_level=resolved_level,
     )
 
+    has_cv_projects = bool(getattr(analysis, "projects", None))
+    proj_hint = (
+        f" Mình thấy trong CV bạn có làm {analysis.projects[0]}."
+        if has_cv_projects
+        else ""
+    )
+    intro_ask = (
+        "Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân và dự án thực tế bạn tâm đắc nhất nhé."
+        if (has_cv_projects or resolved_level != "intern_fresher")
+        else "Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân, lý do chọn chuyên ngành và mảng kiến thức bạn tự tin nhất nhé."
+    )
     greeting = (
-        f"Chào bạn, hôm nay mình sẽ phỏng vấn vị trí {role_clean}. "
-        "Mình đã xem qua hồ sơ của bạn. Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân "
-        "và một dự án kỹ thuật bạn tâm đắc nhất nhé."
+        f"Chào bạn, mình sẽ phụ trách buổi phỏng vấn vị trí {role_clean} hôm nay.{proj_hint} "
+        "Buổi trao đổi gồm 4 phần gọn: làm quen và kiểm tra nền tảng kỹ thuật, tình huống làm việc nhóm, định hướng công việc và cuối cùng là phần giải đáp câu hỏi từ bạn. "
+        f"{intro_ask}"
     )
     agent.add_assistant_message(greeting)
     _sessions[sid] = agent
@@ -238,7 +256,12 @@ async def start_session(
     except Exception as exc:
         tts_warn = str(exc)
 
-    if not in_bank:
+    active_provider = (planner_provider or PLANNER_PROVIDER or "bank").strip().lower()
+    if dynamic_qs and not in_bank:
+        rag_mode = f"External/Dynamic Planner ({active_provider}) — {len(dynamic_qs)} câu theo CV/JD"
+    elif dynamic_qs:
+        rag_mode = f"Hybrid Planner ({active_provider}: {len(dynamic_qs)} câu) + RAG Bank ({len(bank_qs)} câu)"
+    elif not in_bank:
         rag_mode = "Free-form LLM (vị trí ngoài kho câu hỏi RAG)"
     else:
         rag_mode = (

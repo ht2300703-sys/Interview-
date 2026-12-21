@@ -150,12 +150,16 @@ class InterviewMemory:
     closing_requests: int = 0
     interview_completed: bool = False
     completion_reason: str = ""
-    phase: str = "warmup"  # warmup | deep_dive | pressure | wrap_up | completed
+    phase: str = "warmup"  # warmup | deep_dive | behavioral | motivation | pressure | wrap_up | completed
     ownership_probed: bool = False
     ladder_depth: int = 0
     topic_scores: dict[str, list[float]] = field(default_factory=dict)
     covered_topics: list[str] = field(default_factory=list)
     pressure_asked: bool = False
+    behavioral_turns: int = 0
+    behavioral_done: bool = False
+    motivation_done: bool = False
+    candidate_asked_question: bool = False
     wrap_up_asked: bool = False
 
     def record_topic_score(self, topic: str, score: float) -> None:
