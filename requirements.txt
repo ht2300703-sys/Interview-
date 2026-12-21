@@ -4,6 +4,8 @@ av<14
 nvidia-cublas-cu12
 nvidia-cudnn-cu12
 piper-tts>=1.2.0
+vieneu>=3.9.0
+edge-tts>=7.0.0
 requests>=2.32.0
 soundfile>=0.12.1
 python-dotenv>=1.0.1

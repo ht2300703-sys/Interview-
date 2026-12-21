@@ -1,39 +1,43 @@
-# Tổng hợp thay đổi nâng cấp Interviewer, Evaluator, RAG và giao diện web
+# Tổng hợp thay đổi nâng cấp Interviewer, Evaluator, TTS và kho câu hỏi
 
-Tài liệu ghi lại toàn bộ thay đổi trên nhánh `feat/ui-dark-studio` so với commit gốc `04cf994` (`main`), kèm cấu hình bật/tắt tính năng, kết quả kiểm chứng và các hạn chế còn lại.
+Tài liệu ghi lại toàn bộ thay đổi trên nhánh `feat/ui-dark-studio` so với commit gốc `04cf994` (`main`), bao gồm nâng cấp Agent, phân cấp kinh nghiệm, cô lập ngành, TTS cục bộ, cấu hình và kết quả kiểm chứng.
 
 ## 1. Thay đổi theo từng file
 
 | File | Thay đổi chính | Lý do thiết kế |
 | :--- | :--- | :--- |
-| `src/agents/interviewer.py` | Tách `guidance` khỏi tin nhắn `user` sang `role: "system"` trong `_build_request_messages()`; không truyền `next_q.expected_points` khi chuyển câu; truyền `answered_q.expected_points` làm mốc phản biện câu vừa trả lời; rút lịch sử gửi LLM xuống 3 cặp gần nhất (`[-6:]`); tăng `num_predict` lên `240`; thêm `_is_closing_intent()` trả lời kết thúc trực tiếp bằng Python; thêm Dynamic RAG (`_select_next_question` dùng `extract_tech_keywords`, `analysis.tech_keywords` và BM25); thêm cờ `adaptive_questioning` và `__deepcopy__`. | Ngăn `qwen2.5:3b` nhầm đáp án RAG là lời ứng viên, bỏ lỗi nhồi 2 câu hỏi/lượt và lặp chủ đề, tăng độ sâu phản biện và chốt kết thúc ổn định kể cả với câu trả lời dài. |
-| `src/agents/evaluator.py` | Thêm nhánh `has_voice = total_dur > 0.0` để tách chế độ nhập văn bản khỏi Speech Metrics; tra `expected_points` theo `question_id` (`_get_expected_points_map`) đưa vào từng lượt transcript; bỏ `notes_gaps` khớp chuỗi thô khỏi prompt; thêm `QuestionReview` (`question_reviews` trong JSON và bảng phân tích theo từng lượt trong Markdown); siết `EVALUATOR_JSON_SYSTEM` (thang neo điểm, không trừ điểm lỗi của Interviewer, cấm nhận xét chung chung); tăng `num_predict` lên `900`. | Chấm điểm dựa trên đối chiếu tiêu chí từng câu, tránh chấm khống giọng nói khi nhập text và giảm nhận xét chung chung. |
-| `src/agents/analyzer.py` | Thêm `generate_dynamic_questions()` sinh 1–5 `QuestionItem` động từ CV/JD và `skill_gaps` (mặc định tắt qua `ENABLE_DYNAMIC_CV_PLANNER`). | Bổ sung câu hỏi bám dự án thật trong CV khi triển khai trên máy có GPU/model mạnh hơn. |
-| `data/question_bank.json` | Bổ sung 32 câu hỏi mới (`eval_01..08`, `data_01..08`, `mlops_01..08`, `sys_01..08`), nâng tổng kho từ 80 lên 112 câu (11 chủ đề). | Bổ sung 4 mảng thực tế: `LLM & RAG Evaluation`, `Data & Vector DB`, `MLOps & Serving`, `AI System Design`. |
-| `src/rag/retriever.py` | Mở rộng danh sách `KNOWN_TECH_TERMS` với các thuật ngữ mới (`Kafka`, `Celery`, `Ray`, `RAGAS`, `DeepEval`, `pgvector`, `Qdrant`, `Milvus`, `HNSW`, `Circuit Breaker`, `Semantic Cache`, `ReAct`, `Guardrails`, `PII`, `TTFT`, `Observability`). | Giảm bỏ sót thuật ngữ kỹ thuật khi Dynamic RAG trích từ khóa từ câu trả lời. |
-| `src/config.py`, `.env.example` | Thêm cờ cấu hình `ENABLE_ADAPTIVE_QUESTIONING=false`, `ENABLE_DYNAMIC_CV_PLANNER=false`, `DYNAMIC_CV_QUESTION_COUNT=3`. | Cho phép bật/tắt tính năng tốn tài nguyên tùy môi trường CPU hay GPU. |
-| `web_server.py`, `web/app.js` | Gắn `retriever` và `adaptive_questioning` vào `InterviewerAgent`; gọi `generate_dynamic_questions()` tại `/api/session/start`; trả thêm `features` ở `/api/config` và `question_reviews` ở `/api/session/{session_id}/evaluate`; hiển thị bảng phân tích từng lượt và nhãn chế độ nhập văn bản trên giao diện Rubric. | Đồng bộ API FastAPI và giao diện Dark Studio với các nâng cấp backend. |
-| `test_asr_quick.py` | Tạo công cụ tạm độc lập kiểm thử `STT` + `Post-Correction` cho file/thư mục âm thanh bất kỳ qua CLI hoặc Web UI kéo-thả (`--web`). | Kiểm thử riêng pipeline ASR không cần chạy Interviewer và TTS. |
-| `README.md` | Cập nhật tiêu đề, bảng thành phần, lý do thiết kế, hướng dẫn chạy `web_server.py`/`test_asr_quick.py` và mục Hạn chế. | Đồng bộ tài liệu theo mã nguồn mới. |
+| `src/agents/interviewer.py` | Tách `guidance` sang `role: "system"`; khóa câu hỏi mới hoặc bật `adaptive_questioning`; thêm Dynamic RAG (`extract_tech_keywords`, `analysis.tech_keywords`); thêm 4 pha điều phối (Warm-up Ownership, Multi-Topic Laddering tối đa 2 nấc, Pressure Check, Wrap-up); thêm `_FREEFORM_AXES` xoay 4 trục cho vị trí ngoài kho; thêm `detect_answer_red_flags()` lọc theo ngành; thêm `_is_closing_intent()` và cấm lặp cụm phiên âm lỗi. | Tránh model 3B bịa ý từ `expected_points`, hết lặp khuôn và kẹt 1 chủ đề, phân biệt ngữ cảnh ngành và kiểm soát độ dài buổi phỏng vấn. |
+| `src/agents/memory.py` | Thêm `LEVEL_PROFILES` (`intern_fresher`, `junior`, `middle`, `senior`), `normalize_candidate_level()`, `infer_candidate_level()`, `get_level_profile()`; thêm theo dõi điểm theo mảng (`topic_scorecard_summary`, `weakest_topic`, `candidate_tier`) và `TurnRecord.turn_score` / `red_flag_count`. | Điều chỉnh độ khó câu hỏi và thang kỳ vọng chấm điểm theo đúng số năm kinh nghiệm. |
+| `src/agents/evaluator.py` | Thêm nhánh `has_voice = total_dur > 0.0` (tách chế độ nhập text); tra `expected_points` theo `question_id`; tạo bảng `QuestionReview` bằng Python từ thuật ngữ dương tính và red flags; áp dụng Score Cap theo số lượng lỗi nghiêm trọng; bơm `lvl_profile['evaluator_instruction']` vào prompt. | Tránh chấm khống Speech Metrics khi nhập text, giảm lỗi model 3B đọc sót ý hoặc nén điểm quá mức. |
+| `src/agents/analyzer.py` | Thêm `generate_dynamic_questions()` sinh 1–5 `QuestionItem` từ CV/JD và `skill_gaps` (bật qua `ENABLE_DYNAMIC_CV_PLANNER`). | Hỗ trợ sinh câu hỏi bám dự án thật trong CV khi chạy trên GPU/model mạnh. |
+| `data/question_bank.json` | Bổ sung 45 câu hỏi mới (`eval_01..08`, `data_01..08`, `mlops_01..08`, `sys_01..08`, `devops_01..13`), nâng tổng kho từ 80 lên 125 câu thuộc 16 chủ đề (tách riêng 5 chủ đề con cho DevOps). | Phủ thêm `LLM & RAG Evaluation`, `Data & Vector DB`, `MLOps & Serving`, `AI System Design` và 5 mảng `DevOps/Cloud` từ Junior đến Senior. |
+| `src/rag/retriever.py` | Thêm `get_role_allowed_topics()`, `is_role_in_bank()`, tham số `target_level` và `allowed_topics` trong `retrieve()`; mở rộng `KNOWN_TECH_TERMS` (thêm DevOps, Mobile/Flutter, Eval) và phân biệt `ReAct` vs `ReactJS`, `ASR` Speech vs Attack Success Rate. | Ngăn bốc câu hỏi lạc ngành (vd: DevOps/Mobile không bị hỏi RAG), ưu tiên độ khó khớp cấp độ ứng viên. |
+| `src/audio/tts.py` | Tích hợp `VieNeu-TTS` (`_synthesize_vieneu`, mặc định `v3turbo` 48 kHz) và `edge-tts` (`_synthesize_edge_tts`, retry 1 lần), tự fallback về Piper (`length_scale=0.95`, `noise_scale=0.667`) nếu lỗi. | Thay thế giọng Piper đơn ngữ chậm và phát âm ngọng thuật ngữ IT bằng giọng tự nhiên chạy cục bộ. |
+| `src/audio/post_correction.py` | Thêm quy tắc phiên âm DevOps và Mobile (`đếp ốp`, `đóc cơ phai`, `gít hắp ắc sần`, `phờ lát tơ`, `ét qui eo lai`, `két nét guốc i mây`, `uốc ma nê gơ`); tách ngữ cảnh `ri ắc` (`ReAct` vs `ReactJS`) và `in bốn` (`INT4` khi có ngữ cảnh quantization). | Giảm nhận nhầm phiên âm giữa các ngành Web/Mobile/DevOps và AI. |
+| `src/config.py`, `.env.example`, `requirements.txt` | Thêm cấu hình `TTS_ENGINE=vieneu`, `VIENEU_MODE`, `VIENEU_VOICE`, `EDGE_TTS_*`, `ENABLE_ADAPTIVE_QUESTIONING=false`, `ENABLE_DYNAMIC_CV_PLANNER=false`, `INTERVIEW_MIN_TURNS=6`, `INTERVIEW_MAX_TURNS=10`, `INTERVIEW_EARLY_STOP_TURNS=4`; thêm `vieneu>=3.9.0`, `edge-tts>=7.0.0`. | Cho phép bật/tắt tính năng nặng và tinh chỉnh nhịp phỏng vấn gọn theo phần cứng. |
+| `web_server.py`, `web/index.html`, `web/app.js` | Thêm dropdown **Cấp độ / Kinh nghiệm**; truyền `candidate_level`, `allowed_topics`, `is_role_in_bank` (chuyển sang Free-form LLM nếu ngoài kho); hỗ trợ `.mp3` tại `/api/audio/{filename}`; hiển thị bảng `question_reviews` và nhãn chế độ nhập văn bản trên modal Rubric. | Đồng bộ giao diện Dark Studio và API FastAPI với các nâng cấp mới. |
+| `start_ollama.sh`, `test_asr_quick.py`, `README.md` | Tạo `start_ollama.sh` (`--bg` / foreground, tự `pull` model theo `.env`); tạo công cụ tạm `test_asr_quick.py` test nhanh ASR qua CLI/Web; cập nhật `README.md`. | Tiện khởi động backend Ollama và kiểm thử riêng pipeline ASR. |
 
-## 2. Cấu hình bật/tắt tính năng nâng cao
+## 2. Cấu hình biến môi trường mới
 
 | Biến môi trường (`.env`) | Mặc định | Tác dụng |
 | :--- | :---: | :--- |
-| `ENABLE_ADAPTIVE_QUESTIONING` | `false` | Khi đặt `true`, Interviewer viết lại câu hỏi từ bank thành câu hỏi tình huống gắn với dự án ứng viên vừa kể nhưng vẫn giữ từ khóa cốt lõi. |
-| `ENABLE_DYNAMIC_CV_PLANNER` | `false` | Khi đặt `true` và có CV/JD, `/api/session/start` gọi LLM sinh thêm câu hỏi động trộn vào `planned_questions`. |
-| `DYNAMIC_CV_QUESTION_COUNT` | `3` | Số câu hỏi động sinh thêm (giới hạn 1–5) khi bật `ENABLE_DYNAMIC_CV_PLANNER`. |
+| `TTS_ENGINE` | `vieneu` | Chọn engine đọc (`vieneu` cục bộ, `edge` online, `piper` offline nhẹ). |
+| `VIENEU_MODE` | `v3turbo` | Chọn model VieNeu (`v3turbo` 48 kHz hoặc `v3nano` nhẹ hơn cho CPU yếu). |
+| `ENABLE_ADAPTIVE_QUESTIONING` | `false` | Bật `true` để Interviewer viết lại câu hỏi bank neo vào dự án ứng viên. |
+| `ENABLE_DYNAMIC_CV_PLANNER` | `false` | Bật `true` để LLM sinh thêm câu hỏi từ CV/JD lúc tạo phiên. |
+| `INTERVIEW_MIN_TURNS` / `MAX_TURNS` | `6` / `10` | Giới hạn số lượt trao đổi trước khi chuyển sang Wrap-up. |
 
 ## 3. Kiểm chứng đã chạy
 
 - Unit test offline: `.venv/bin/python -m unittest discover -s tests -v` — 12/12 test pass.
-- Kiểm tra kho câu hỏi và Dynamic RAG: xác nhận 112 câu hỏi có `id` duy nhất thuộc 11 chủ đề; `extract_tech_keywords()` nhận đúng `Kafka`, `RAGAS`, `pgvector`, `DeepEval`, `Circuit Breaker`.
-- Kiểm tra cờ bật/tắt: xác nhận `adaptive_questioning=True` tạo prompt neo câu hỏi theo dự án, `generate_dynamic_questions(..., enabled=False)` trả `[]`, và khi bật (`enabled=True`) parse đúng `QuestionItem` (`dyn_01`).
-- Kiểm tra chốt kết thúc và báo cáo text-only: `_is_closing_intent()` trả lời kết thúc trực tiếp không gọi LLM; `format_evaluation_markdown()` hiển thị nhãn chế độ nhập văn bản và bảng `question_reviews`.
+- Kiểm tra kho câu hỏi và cô lập ngành: xác nhận 125 câu hỏi (`Junior: 29`, `Middle: 62`, `Senior: 34`); mô phỏng 6 lượt `DevOps` mức `intern_fresher` xoay đủ 5 chủ đề con DevOps không lọt sang AI/RAG; vị trí `Mobile Engineer` tự chuyển sang `Free-form LLM`.
+- Kiểm tra phân biệt thuật ngữ đa ngành: `ReactJS` vs `ReAct`, `INT4` vs `"in bốn"`, `ASR` Speech vs Security, và chuẩn hóa phiên âm Flutter/SQLite/WorkManager đều khớp đúng.
+- Kiểm tra VieNeu-TTS v3turbo trên CPU: xuất WAV 48 kHz (`cold=41.48s`, `warm=8.59s` cho đoạn 5.12s); kiểm tra `start_ollama.sh --help` đọc đúng model từ `.env`.
 
 ## 4. Hạn chế
 
-- Thời gian chấm Rubric trên CPU với `qwen2.5:3b` còn cao (70–82 giây cho phiên 6–7 lượt do `num_predict=900` trong `src/agents/evaluator.py`); cần chuyển sang GPU và `qwen2.5:7b` khi triển khai trình bày.
-- Endpoint `/api/session/{session_id}/text` trong `web_server.py` không chạy `Post-Correction`, nên nếu người dùng tự gõ phiên âm ASR nhiễu nặng, `qwen2.5:3b` vẫn có thể hiểu nhầm là sai thuật ngữ.
+- Trên CPU với `qwen2.5:3b`, thời gian chấm Rubric vẫn cao (~70–89 giây cho phiên 6–7 lượt) và `VieNeu-TTS v3turbo` mất ~8–9 giây mỗi lượt; cần GPU và `qwen2.5:7b` khi triển khai trình bày.
+- Nhánh nhập văn bản `/api/session/{session_id}/text` trong `web_server.py` không chạy `Post-Correction`, nên cụm phiên âm lạ ngoài bảng `_PHONETIC_IT_RULES` vẫn có thể đi thẳng vào transcript.
 - Trạng thái phiên `_sessions` trong `web_server.py` lưu trong RAM của 1 tiến trình `uvicorn`, mất dữ liệu khi khởi động lại.
-- Chưa đo kiểm lại toàn bộ luồng thu âm thực tế sau các thay đổi trên; `src/audio/stt.py` vẫn đang gom `ValueError` khi cấu hình sai `WHISPER_MODEL` thành trạng thái `silent`.
+- Chưa đo kiểm lại toàn bộ luồng thu âm thực tế (STT + VieNeu-TTS) end-to-end sau các chỉnh sửa gần nhất.

@@ -228,6 +228,20 @@ def transcribe_audio(
 
     try:
         model = _get_model(model_name=model_name, local_files_only=local_files_only)
+    except Exception as exc:
+        print(f"[STT] Lỗi nạp Whisper model ({model_name or WHISPER_MODEL}): {exc}", file=sys.stderr)
+        return STTResult(
+            text="",
+            duration_sec=round(probed_duration, 2),
+            wpm=0.0,
+            filler_count=0,
+            latency_sec=round(time.perf_counter() - t0, 2),
+            pause_ratio=1.0,
+            speech_duration_sec=0.0,
+            status="decode_error",
+        )
+
+    try:
         segments, info = model.transcribe(
             audio_path,
             language=language,

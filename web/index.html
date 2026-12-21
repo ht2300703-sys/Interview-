@@ -82,6 +82,16 @@
                 placeholder="Ví dụ: AI Engineer (RAG, LLM, Python)…"
               >
             </div>
+            <div class="field">
+              <label for="level-select">Cấp độ / Kinh nghiệm</label>
+              <select id="level-select" name="candidate_level">
+                <option value="auto" selected>Tự động nhận diện</option>
+                <option value="intern_fresher">Intern / Fresher (Sinh viên)</option>
+                <option value="junior">Junior (1–2 năm)</option>
+                <option value="middle">Middle (2–4 năm)</option>
+                <option value="senior">Senior / Lead (4+ năm)</option>
+              </select>
+            </div>
             <div class="field file-field">
               <label for="cv-file">CV ứng viên (PDF — tùy chọn)</label>
               <input id="cv-file" name="cv_file" type="file" accept=".pdf,application/pdf">

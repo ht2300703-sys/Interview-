@@ -1,12 +1,16 @@
 import json
 import os
+import re
+import sys
 import time
 from dataclasses import dataclass, field
 import requests
 
-from src.agents.memory import InterviewMemory
+from src.agents.interviewer import detect_answer_red_flags
+from src.agents.memory import InterviewMemory, get_level_profile, infer_candidate_level
+from src.audio.post_correction import _apply_phonetic_it_map
 from src.config import OLLAMA_BASE_URL, OLLAMA_MODEL
-from src.rag.retriever import DEFAULT_QUESTION_BANK
+from src.rag.retriever import DEFAULT_QUESTION_BANK, extract_tech_keywords
 
 _BANK_EXPECTED_CACHE: dict[str, list[str]] | None = None
 
@@ -34,27 +38,25 @@ def _get_expected_points_map(memory: InterviewMemory) -> dict[str, list[str]]:
     return merged
 
 
-EVALUATOR_JSON_SYSTEM = """Bạn là Senior Technical Evaluator & Speech Coach trong hệ thống phỏng vấn kỹ thuật IT.
-Nhiệm vụ: Đánh giá sâu dựa trên bằng chứng từ transcript, tiêu chí tham chiếu của từng câu hỏi (nếu có) và chỉ số giọng nói (nếu có audio). Trả về DUY NHẤT một đối tượng JSON hợp lệ theo cấu trúc:
+EVALUATOR_JSON_SYSTEM = """Bạn là Senior Technical Evaluator thẳng thắn, khách quan và khắt khe trong hệ thống phỏng vấn kỹ thuật IT.
+Nhiệm vụ: Đánh giá đúng thực lực ứng viên dựa trên câu trả lời thực tế, các cảnh báo lỗ hổng (nếu có) và chỉ số giọng nói (nếu có audio). Trả về DUY NHẤT một đối tượng JSON hợp lệ theo cấu trúc:
 {
-  "technical_accuracy": {"score": 7.5, "comment": "Nêu rõ kỹ thuật ứng viên đúng/sai kèm dẫn chứng từ lượt trả lời"},
-  "technical_depth": {"score": 7.0, "comment": "Đánh giá mức độ hiểu cơ chế bên dưới, số liệu hoặc trade-off thực tế"},
-  "problem_solving": {"score": 7.5, "comment": "Đánh giá khả năng xử lý bottleneck, edge case, failure mode"},
+  "technical_accuracy": {"score": 7.5, "comment": "Nhận xét thẳng thắn kỹ thuật đúng/sai kèm dẫn chứng"},
+  "technical_depth": {"score": 7.0, "comment": "Đánh giá thực chất mức độ hiểu cơ chế bên dưới (hay chỉ làm theo cảm tính)"},
+  "problem_solving": {"score": 7.5, "comment": "Đánh giá thẳng cách xử lý bottleneck, edge case, bảo mật và lỗi hệ thống"},
   "communication_voice": {"score": 8.0, "comment": "Đánh giá cấu trúc trình bày mạch lạc (và giọng nói nếu có audio)"},
-  "question_reviews": [
-    {"turn": 1, "topic": "Tên chủ đề", "covered": "Ý kỹ thuật cụ thể ứng viên đã nêu đúng", "missing": "Ý/trade-off/rủi ro cụ thể còn thiếu (hoặc 'Đã bao phủ tốt')"}
-  ],
-  "strengths": ["Điểm mạnh cụ thể gắn với công nghệ/ví dụ ứng viên đã nêu", "Điểm mạnh 2"],
-  "improvements": ["Lỗ hổng kỹ thuật cụ thể còn thiếu (kèm tên cơ chế/rủi ro)", "Lỗ hổng 2"],
-  "recommendations": ["Hành động học/thực hành cụ thể gắn với công nghệ/pattern rõ ràng", "Khuyến nghị 2"]
+  "strengths": ["Điểm mạnh thực sự có trong câu trả lời (hoặc ghi thẳng chưa có điểm mạnh kỹ thuật đạt chuẩn)"],
+  "improvements": ["Lỗ hổng kỹ thuật/bảo mật cụ thể cần khắc phục", "Lỗ hổng 2"],
+  "recommendations": ["Hành động học/thực hành cụ thể gắn với công nghệ rõ ràng", "Khuyến nghị 2"]
 }
-Thang neo điểm (0.0 đến 10.0): 0-4 sai/lạc đề; 5-6.5 đúng ý cơ bản nhưng thiếu chiều sâu; 7-8.5 đúng kỹ thuật, có ví dụ hoặc số liệu thực tế; 9-10 chuyên sâu, phân tích rõ trade-off và định lượng.
+Thang neo điểm (0.0 đến 10.0): 0-4 sai kiến thức cơ bản, làm chắp vá thiếu nền tảng hoặc có lỗ hổng bảo mật/kiến trúc nghiêm trọng; 5-6.5 đúng ý cơ bản nhưng thiếu chiều sâu; 7-8.5 đúng kỹ thuật, có ví dụ hoặc số liệu thực tế; 9-10 chuyên sâu, phân tích rõ trade-off và định lượng.
 Quy tắc bắt buộc:
-1. Chỉ đánh giá nội dung ỨNG VIÊN trả lời; KHÔNG trừ điểm vì khái niệm hoặc nhận định sai do người phỏng vấn tự đưa ra.
-2. Đọc kỹ toàn bộ các lượt trả lời (kể cả thuật ngữ IT bị phiên âm tiếng Việt do ASR) và KHÔNG khuyên lặp lại kỹ thuật ứng viên đã nêu.
-3. CẤM viết nhận xét và khuyến nghị chung chung kiểu "cần đi sâu hơn", "tìm hiểu thêm phương pháp tối ưu"; mọi điểm yếu và khuyến nghị phải gọi đúng tên kỹ thuật/cơ chế/trade-off cụ thể.
-4. KHÔNG tự bịa thuật ngữ không có trong transcript. Nếu phiên phỏng vấn không có audio, KHÔNG nhận xét tốc độ nói, khoảng lặng hay từ đệm; chỉ chấm communication_voice theo độ rõ ràng và mạch lạc văn bản.
-5. KHÔNG giải thích ngoài JSON."""
+1. PHONG CÁCH THẲNG THẮN, KHÔNG NỊNH: Lịch sự nhưng nói thẳng thực trạng. Nếu ứng viên hổng kiến thức nền, nhầm khái niệm hoặc làm theo kiểu cảm tính (vibe-coding, bỏ qua bảo mật/kiểm thử), phải kết luận rõ là chưa đạt yêu cầu kỹ thuật để triển khai thực tế.
+2. CHỈ đánh giá đúng những gì ỨNG VIÊN thực sự trả lời; KHÔNG gán công nghệ từ tên chủ đề thành ý ứng viên đã làm khi ứng viên nói "chưa xài" hoặc "không biết".
+3. Nếu có cảnh báo lỗ hổng nghiêm trọng, BẮT BUỘC chấm điểm kỹ thuật thấp (dưới 4.5) và nêu thẳng trong nhận xét.
+4. CẤM tự bịa hoặc đảo ngược lỗi thành điểm mạnh (ví dụ: tuyệt đối KHÔNG viết "không dùng API key hardcode" khi ứng viên vừa thừa nhận hardcode). Nếu không có điểm mạnh kỹ thuật, chỉ ghi "Chưa thể hiện được điểm mạnh kỹ thuật rõ ràng; mới dừng ở ý tưởng bài toán ban đầu."
+5. Nếu phiên phỏng vấn không có audio, KHÔNG nhận xét tốc độ nói hay khoảng lặng; chỉ chấm communication_voice theo độ rõ ràng, mạch lạc và mức độ lặp từ đệm văn bản.
+6. KHÔNG giải thích ngoài JSON."""
 
 
 @dataclass
@@ -171,8 +173,93 @@ def _parse_question_reviews(val) -> list[QuestionReview]:
     return reviews
 
 
+def _extract_positive_tech_terms(norm_answer: str) -> list[str]:
+    """Lọc các thuật ngữ công nghệ ứng viên thực sự dùng (loại trừ từ bị phủ định như 'chưa xài Redis')."""
+    lowered = norm_answer.lower()
+    positive: list[str] = []
+    for term in extract_tech_keywords(norm_answer):
+        neg_pat = rf"(?:chưa\s+(?:có\s+)?(?:xài|dùng|làm)|không\s+(?:có\s+)?(?:xài|dùng|biết|làm))\s+(?:[\wÀ-ỹ]+\s+){{0,4}}{re.escape(term.lower())}\b"
+        if not re.search(neg_pat, lowered):
+            positive.append(term)
+    return positive
+
+
+def _find_missing_expected_points(norm_answer: str, ref_pts: list[str]) -> list[str]:
+    """Lọc các ý trong expected_points thực sự chưa được ứng viên đề cập (tránh báo thiếu ý đã giải thích)."""
+    ans_tokens = {w for w in re.findall(r"[a-zA-ZÀ-ỹ0-9_]+", (norm_answer or "").lower()) if len(w) >= 3}
+    missing: list[str] = []
+    for pt in ref_pts:
+        pt_tokens = {w for w in re.findall(r"[a-zA-ZÀ-ỹ0-9_]+", pt.lower()) if len(w) >= 3}
+        if not pt_tokens:
+            continue
+        overlap = len(ans_tokens & pt_tokens) / len(pt_tokens)
+        if overlap < 0.28:
+            missing.append(pt)
+    return missing
+
+
+def _build_turn_analysis(
+    memory: InterviewMemory,
+    expected_map: dict[str, list[str]],
+    has_voice: bool,
+) -> tuple[list[str], list[QuestionReview], list[str]]:
+    """Tạo transcript chống Question-to-Answer Leakage, bảng question_reviews bằng Python và danh sách red flags."""
+    transcript_lines: list[str] = []
+    reviews: list[QuestionReview] = []
+    severe_flags: list[str] = []
+    compact_mode = len(memory.turns) > 8
+
+    for idx, t in enumerate(memory.turns, 1):
+        norm_ans = _apply_phonetic_it_map(t.answer_corrected or "", memory.role_topic)
+        turn_flags = detect_answer_red_flags(norm_ans, role_topic=memory.role_topic, topic=t.topic or "")
+        turn_severe = [desc for desc, sev in turn_flags if sev]
+        for desc in turn_severe:
+            if desc not in severe_flags:
+                severe_flags.append(desc)
+
+        pos_terms = _extract_positive_tech_terms(norm_ans)
+        if turn_severe:
+            severe_blob = " ".join(turn_severe).lower()
+            pos_terms = [term for term in pos_terms if term.lower() not in severe_blob]
+        ref_pts = expected_map.get(t.question_id or "", [])
+        missing_pts = _find_missing_expected_points(norm_ans, ref_pts) if ref_pts else []
+        topic_label = t.topic or "Tổng quan"
+
+        covered_txt = f"Nhắc tới: {', '.join(pos_terms[:5])}" if pos_terms else "Chưa nêu kỹ thuật cụ thể."
+        if turn_severe:
+            missing_txt = "; ".join(turn_severe[:2])
+        elif turn_flags:
+            missing_txt = turn_flags[0][0]
+        elif missing_pts:
+            missing_txt = f"Cần đào sâu thêm: {missing_pts[0]}"
+        else:
+            missing_txt = "Đã bao phủ các ý chính." if ref_pts else "Không ghi nhận lỗ hổng lớn."
+
+        reviews.append(QuestionReview(turn=idx, topic=topic_label, covered=covered_txt, missing=missing_txt))
+
+        voice_line = (
+            f"\n- Speech: {t.duration_sec}s, {t.wpm} WPM, khoảng lặng {t.pause_ratio*100:.1f}%, {t.filler_count} từ đệm"
+            if has_voice
+            else (f"\n- Từ đệm trong văn bản: {t.filler_count}" if t.filler_count > 0 else "")
+        )
+        flag_line = (
+            f"\n- Cảnh báo lỗ hổng phát hiện: {'; '.join(turn_severe)}"
+            if turn_severe
+            else (f"\n- Lưu ý: {turn_flags[0][0]}" if turn_flags else "")
+        )
+        ref_line = f"\n- Ý còn thiếu theo tiêu chí: {'; '.join(missing_pts[:2])}" if missing_pts else ""
+        prompt_ans = (norm_ans[:300] + "...") if (compact_mode and len(norm_ans) > 300) else norm_ans
+        # Chỉ gửi tên chủ đề thay vì câu hỏi dài của Interviewer để tránh 3B gán ý câu hỏi thành câu trả lời ứng viên
+        transcript_lines.append(
+            f"Lượt {idx} [Chủ đề: {topic_label}]:{ref_line}\n"
+            f"- Câu trả lời của ứng viên: {prompt_ans}{flag_line}{voice_line}"
+        )
+
+    return transcript_lines, reviews, severe_flags
+
+
 def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 0.0) -> EvaluationResult:
-    """Chấm điểm cuối buổi theo Rubric 4 tiêu chí có cấu trúc (JSON deterministic)."""
+    """Chấm điểm cuối buổi theo Rubric 4 tiêu chí dạng Hybrid (Python neo điểm/reviews + LLM nhận xét gọn)."""
     t0 = time.perf_counter()
     turns = memory.turns
     if not turns:
@@ -193,36 +280,53 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
     has_voice = total_dur > 0.0
     expected_map = _get_expected_points_map(memory)
 
-    transcript_lines = []
-    for idx, t in enumerate(turns, 1):
-        voice_line = (
-            f"\n- Speech: {t.duration_sec}s, {t.wpm} WPM, khoảng lặng {t.pause_ratio*100:.1f}%, {t.filler_count} từ đệm"
-            if has_voice
-            else ""
-        )
-        ref_pts = expected_map.get(t.question_id or "", [])
-        ref_line = (
-            f"\n- Tiêu chí tham chiếu của câu hỏi (chỉ để đối chiếu Đạt/Thiếu): {'; '.join(ref_pts)}"
-            if ref_pts
-            else ""
-        )
-        topic_tag = f" [{t.topic}]" if t.topic else ""
-        transcript_lines.append(
-            f"Lượt {idx}{topic_tag}:\n- Câu hỏi: {t.question}{ref_line}\n- Trả lời của ứng viên: {t.answer_corrected}{voice_line}"
-        )
+    transcript_lines, py_reviews, severe_flags = _build_turn_analysis(memory, expected_map, has_voice)
 
     voice_summary = (
         f"Tổng hợp giọng nói: {len(turns)} lượt | Tổng thời lượng {total_dur}s | "
         f"Tốc độ TB {avg_wpm} WPM | Khoảng lặng TB {avg_pause*100:.1f}% | Tổng từ đệm {total_fillers}"
         if has_voice
-        else f"Chế độ: Nhập văn bản ({len(turns)} lượt, không có audio — chỉ chấm communication_voice theo độ mạch lạc văn bản, không nhận xét tốc độ nói/giọng nói)."
+        else f"Chế độ: Nhập văn bản ({len(turns)} lượt, không có audio, tổng từ đệm {total_fillers} — chỉ chấm communication_voice theo độ mạch lạc văn bản)."
     )
+    flag_summary = (
+        f"\nCẢNH BÁO TỔNG HỢP ({len(severe_flags)} lỗ hổng nghiêm trọng): " + "; ".join(severe_flags[:5])
+        if severe_flags
+        else ""
+    )
+
+    scorecard = memory.topic_scorecard_summary()
+    scorecard_txt = (
+        " | Scorecard theo mảng: " + ", ".join(f"{k}: {v}/10" for k, v in scorecard.items())
+        if scorecard
+        else ""
+    )
+    running_summary = (
+        f"\nĐiểm theo dõi từng lượt (Python): TB {memory.running_avg_score()}/10 (mức: {memory.candidate_tier()}){scorecard_txt}."
+        if memory.turn_scores
+        else ""
+    )
+    resolved_lvl = memory.candidate_level
+    if resolved_lvl == "auto":
+        joined_answers = " ".join(t.answer_corrected for t in turns[:2])
+        resolved_lvl = infer_candidate_level(f"{memory.role_topic} {joined_answers}") or "junior"
+    _, lvl_profile = get_level_profile(resolved_lvl)
 
     user_prompt = (
         f"Vị trí phỏng vấn: {memory.role_topic}\n"
-        f"{voice_summary}\n\n"
+        f"Cấp độ kỳ vọng: {lvl_profile['label']} — {lvl_profile['evaluator_instruction']}\n"
+        f"{voice_summary}{running_summary}{flag_summary}\n\n"
         f"=== TRANSCRIPT ===\n" + "\n\n".join(transcript_lines)
     )
+
+    # Trần điểm định lượng (Score Cap) chống lỗi nén điểm của model 3B khi ứng viên có nhiều lỗ hổng nghiêm trọng
+    if len(severe_flags) >= 4:
+        tech_cap = 4.5
+    elif len(severe_flags) >= 2:
+        tech_cap = 5.0
+    elif len(severe_flags) == 1:
+        tech_cap = 6.5
+    else:
+        tech_cap = 10.0
 
     try:
         resp = requests.post(
@@ -235,7 +339,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
                     {"role": "user", "content": user_prompt},
                 ],
                 "stream": False,
-                "options": {"temperature": temperature, "num_predict": 900},
+                "options": {"temperature": temperature, "num_predict": 650},
             },
             timeout=120,
         )
@@ -246,7 +350,38 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
         c2 = _parse_criterion(data, "technical_depth", "Technical Depth (Chiều sâu kiến thức)")
         c3 = _parse_criterion(data, "problem_solving", "Problem Solving (Tư duy giải quyết vấn đề)")
         c4 = _parse_criterion(data, "communication_voice", "Communication & Voice (Giao tiếp & Giọng nói)")
-        overall = round((c1.score + c2.score + c3.score + c4.score) / 4.0, 2)
+
+        c1.score = min(c1.score, tech_cap)
+        c2.score = min(c2.score, tech_cap)
+        c3.score = min(c3.score, tech_cap)
+        if not has_voice:
+            if total_fillers >= 8:
+                c4.score = min(c4.score, 5.5)
+            elif total_fillers >= 4:
+                c4.score = min(c4.score, 6.5)
+            overall = round(0.30 * c1.score + 0.30 * c2.score + 0.30 * c3.score + 0.10 * c4.score, 2)
+        else:
+            overall = round((c1.score + c2.score + c3.score + c4.score) / 4.0, 2)
+
+        strengths = _ensure_list(data.get("strengths"), ["Trả lời đúng trọng tâm cơ bản."])
+        if len(severe_flags) >= 2:
+            # Lọc bỏ điểm mạnh bị 3B bịa ngược từ red flag (vd: "không dùng API key hardcode")
+            strengths = [
+                s for s in strengths
+                if not any(tok in s.lower() for tok in ("api key", "hardcode", "bảo mật", "react"))
+            ]
+            if not strengths or len(severe_flags) >= 3:
+                strengths = ["Chưa thể hiện được điểm mạnh kỹ thuật đạt chuẩn; mới dừng ở ý tưởng bài toán ban đầu."]
+
+        improvements = _ensure_list(data.get("improvements"), ["Cần bổ sung phân tích trade-off và failure mode cụ thể."])
+        for sf in reversed(severe_flags[:3]):
+            if not any(sf.lower()[:24] in imp.lower() for imp in improvements):
+                improvements.insert(0, sf)
+        if len(severe_flags) >= 3:
+            improvements.insert(
+                0,
+                "Đánh giá thẳng: Ứng viên đang làm theo cảm tính (vibe-coding), hổng kiến thức nền tảng cốt lõi và bỏ qua các nguyên tắc bảo mật, kiểm thử, thiết kế hệ thống — chưa đạt yêu cầu triển khai thực tế.",
+            )
 
         return EvaluationResult(
             technical_accuracy=c1,
@@ -254,10 +389,10 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
             problem_solving=c3,
             communication_voice=c4,
             overall_score=overall,
-            strengths=_ensure_list(data.get("strengths"), ["Trả lời đúng trọng tâm cơ bản."]),
-            improvements=_ensure_list(data.get("improvements"), ["Cần bổ sung phân tích trade-off và failure mode cụ thể."]),
+            strengths=strengths,
+            improvements=improvements[:6],
             recommendations=_ensure_list(data.get("recommendations"), ["Thực hành thiết kế kịch bản xử lý lỗi và đo lường P95 latency."]),
-            question_reviews=_parse_question_reviews(data.get("question_reviews")),
+            question_reviews=py_reviews,
             avg_wpm=avg_wpm,
             avg_pause_ratio=avg_pause,
             total_fillers=total_fillers,
@@ -266,21 +401,32 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
             latency_sec=round(time.perf_counter() - t0, 2),
             used_fallback=False,
         )
-    except Exception:
-        # Fallback định lượng an toàn khi Ollama gặp sự cố
+    except Exception as exc:
+        print(f"[Evaluator] Fallback triggered: {type(exc).__name__}: {exc}", file=sys.stderr)
+        # Fallback định lượng an toàn khi Ollama gặp sự cố (vẫn giữ tech_cap, py_reviews và nhánh text-only)
         avg_words = sum(len(t.answer_corrected.split()) for t in turns) / len(turns)
-        tech_score = _clamp_score(5.5 + min(3.0, avg_words / 15.0))
-        comm_score = _clamp_score(8.0 - min(2.5, total_fillers * 0.4) - (1.0 if avg_pause > 0.35 else 0.0))
-        overall = round((tech_score * 3 + comm_score) / 4.0, 2)
+        tech_score = min(_clamp_score(5.5 + min(3.0, avg_words / 15.0)), tech_cap)
+        comm_score = _clamp_score(8.0 - min(2.5, total_fillers * 0.4) - (1.0 if (has_voice and avg_pause > 0.35) else 0.0))
+        overall = (
+            round(0.30 * tech_score * 3 + 0.10 * comm_score, 2)
+            if not has_voice
+            else round((tech_score * 3 + comm_score) / 4.0, 2)
+        )
+        comm_comment = (
+            f"Tốc độ TB {avg_wpm} WPM, khoảng lặng {avg_pause*100:.1f}%, {total_fillers} từ đệm."
+            if has_voice
+            else f"Chế độ nhập văn bản ({total_fillers} từ đệm; ước lượng dự phòng)."
+        )
         return EvaluationResult(
-            technical_accuracy=CriterionScore("Technical Accuracy (Độ chính xác kỹ thuật)", tech_score, "Ước lượng dự phòng (Ollama không phản hồi)."),
+            technical_accuracy=CriterionScore("Technical Accuracy (Độ chính xác kỹ thuật)", tech_score, "Ước lượng dự phòng (Ollama không phản hồi JSON chuẩn)."),
             technical_depth=CriterionScore("Technical Depth (Chiều sâu kiến thức)", tech_score, "Ước lượng dự phòng theo độ dài câu trả lời."),
             problem_solving=CriterionScore("Problem Solving (Tư duy giải quyết vấn đề)", tech_score, "Ước lượng dự phòng."),
-            communication_voice=CriterionScore("Communication & Voice (Giao tiếp & Giọng nói)", comm_score, f"Tốc độ TB {avg_wpm} WPM, khoảng lặng {avg_pause*100:.1f}%, {total_fillers} từ đệm."),
+            communication_voice=CriterionScore("Communication & Voice (Giao tiếp & Giọng nói)", comm_score, comm_comment),
             overall_score=overall,
-            strengths=["Hoàn thành đầy đủ các lượt trả lời phỏng vấn."],
-            improvements=["Kiểm tra lại dịch vụ Ollama local để nhận phân tích chi tiết hơn."],
+            strengths=["Hoàn thành đầy đủ các lượt trả lời phỏng vấn."] if not severe_flags else ["Chưa thể hiện được điểm mạnh kỹ thuật đạt chuẩn."],
+            improvements=severe_flags[:3] or ["Kiểm tra lại dịch vụ Ollama local để nhận phân tích chi tiết hơn."],
             recommendations=["Tiếp tục luyện trả lời súc tích và giảm từ đệm."],
+            question_reviews=py_reviews,
             avg_wpm=avg_wpm,
             avg_pause_ratio=avg_pause,
             total_fillers=total_fillers,

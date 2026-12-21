@@ -1,7 +1,118 @@
 from dataclasses import dataclass, field
+import re
 from typing import Any
 
 from src.rag.retriever import QuestionItem
+
+LEVEL_PROFILES: dict[str, dict[str, Any]] = {
+    "intern_fresher": {
+        "label": "Intern / Fresher (Sinh viên / mới ra trường)",
+        "difficulty_weights": {"Junior": 1.4, "Middle": 0.9, "Senior": 0.45},
+        "interviewer_instruction": (
+            "Ứng viên ở mức Intern/Fresher (sinh viên hoặc mới ra trường). "
+            "Tập trung kiểm tra nắm vững khái niệm cốt lõi, luồng chạy cơ bản và lý do chọn công cụ trong đồ án; "
+            "tránh ép kiến trúc phân tán quy mô lớn vượt quá kinh nghiệm."
+        ),
+        "evaluator_instruction": (
+            "Thang kỳ vọng Intern/Fresher: chấm cao (7.5-8.5) nếu hiểu đúng bản chất kỹ thuật và giải thích mạch lạc đồ án đã làm; "
+            "không trừ điểm nặng vì thiếu kinh nghiệm vận hành production quy mô lớn."
+        ),
+    },
+    "junior": {
+        "label": "Junior (1–2 năm kinh nghiệm)",
+        "difficulty_weights": {"Junior": 1.15, "Middle": 1.25, "Senior": 0.65},
+        "interviewer_instruction": (
+            "Ứng viên ở mức Junior (1–2 năm). "
+            "Tập trung vào cách triển khai thực tế, cơ chế hoạt động, xử lý lỗi/edge case phổ biến và debug."
+        ),
+        "evaluator_instruction": (
+            "Thang kỳ vọng Junior: yêu cầu nắm vững triển khai thực tế, hiểu cơ chế bên dưới và biết xử lý lỗi phổ biến; "
+            "khuyến khích nhưng chưa bắt buộc thiết kế hệ thống quy mô lớn."
+        ),
+    },
+    "middle": {
+        "label": "Middle (2–4 năm kinh nghiệm)",
+        "difficulty_weights": {"Junior": 0.55, "Middle": 1.35, "Senior": 1.15},
+        "interviewer_instruction": (
+            "Ứng viên ở mức Middle (2–4 năm). "
+            "Bỏ qua câu định nghĩa sơ đẳng; xoáy sâu vào trade-off kỹ thuật, hiệu năng, bảo mật, vận hành staging/production và giám sát."
+        ),
+        "evaluator_instruction": (
+            "Thang kỳ vọng Middle: yêu cầu phân tích được trade-off, có trải nghiệm xử lý sự cố/vận hành thực tế; "
+            "nếu chỉ trả lời định nghĩa lý thuyết chung chung thì chấm tối đa mức trung bình (5.5-6.5)."
+        ),
+    },
+    "senior": {
+        "label": "Senior / Lead (4+ năm kinh nghiệm)",
+        "difficulty_weights": {"Junior": 0.35, "Middle": 1.0, "Senior": 1.45},
+        "interviewer_instruction": (
+            "Ứng viên ở mức Senior/Lead (4+ năm). "
+            "Hỏi sâu về thiết kế kiến trúc hệ thống, scalability, failure mode, bảo mật multi-tenant, cost control và quyết định kỹ thuật."
+        ),
+        "evaluator_instruction": (
+            "Thang kỳ vọng Senior: chấm khắt khe về chiều sâu kiến trúc, định lượng trade-off, lường trước failure mode và khả năng mở rộng hệ thống."
+        ),
+    },
+}
+
+
+def normalize_candidate_level(raw: str | None) -> str:
+    key = (raw or "").strip().lower()
+    aliases = {
+        "intern": "intern_fresher",
+        "fresher": "intern_fresher",
+        "intern_fresher": "intern_fresher",
+        "student": "intern_fresher",
+        "junior": "junior",
+        "jr": "junior",
+        "middle": "middle",
+        "mid": "middle",
+        "senior": "senior",
+        "sr": "senior",
+        "lead": "senior",
+        "auto": "auto",
+    }
+    return aliases.get(key, "auto")
+
+
+def infer_candidate_level(text: str) -> str | None:
+    """Suy luận cấp độ ứng viên từ role_topic, CV hoặc lời tự giới thiệu."""
+    lowered = (text or "").lower()
+    if not lowered.strip():
+        return None
+    if re.search(r"\b(senior|lead|staff|principal)\b", lowered):
+        return "senior"
+    if re.search(r"\b(middle|mid-level|mid level)\b", lowered):
+        return "middle"
+    if re.search(r"\b(intern|thực tập|fresher|sinh viên|năm cuối|chưa ra trường|mới ra trường|mới tốt nghiệp)\b", lowered):
+        return "intern_fresher"
+    if re.search(r"\bjunior\b", lowered):
+        return "junior"
+
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*\+?\s*(?:năm|years?|yrs?)\s*(?:kinh nghiệm|exp|làm)?", lowered)
+    if m:
+        years = float(m.group(1).replace(",", "."))
+        if years < 1.0:
+            return "intern_fresher"
+        if years < 2.0:
+            return "junior"
+        if years < 4.5:
+            return "middle"
+        return "senior"
+    return None
+
+
+def get_level_profile(level: str | None) -> tuple[str, dict[str, Any]]:
+    norm = normalize_candidate_level(level)
+    resolved = norm if norm in LEVEL_PROFILES else "junior"
+    return resolved, LEVEL_PROFILES[resolved]
+
+_DEPTH_SIGNALS = re.compile(
+    r"(?:\d+\s*(?:%|ms|giây|s\b|gb|mb|k\b|triệu|lần)|p95|p99|ttft|trade[\s-]?off|"
+    r"latency|throughput|bottleneck|fallback|circuit\s*breaker|distributed\s*lock|"
+    r"cache\s*invalidation|atomic|lua\s*script|quantization|batching|kv\s*cache)",
+    flags=re.IGNORECASE,
+)
 
 
 @dataclass
@@ -16,12 +127,15 @@ class TurnRecord:
     topic: str = ""
     is_followup: bool = False
     question_id: str = ""
+    turn_score: float = 0.0
+    red_flag_count: int = 0
 
 
 @dataclass
 class InterviewMemory:
     """Short-term + Episodic Memory lưu trạng thái buổi phỏng vấn (copy.deepcopy-safe cho gr.State)."""
     role_topic: str = "AI Engineer (RAG, LLM, Python)"
+    candidate_level: str = "auto"
     analysis: Any = None
     planned_questions: list[QuestionItem] = field(default_factory=list)
     asked_question_ids: set[str] = field(default_factory=set)
@@ -31,6 +145,91 @@ class InterviewMemory:
     history: list[dict[str, str]] = field(default_factory=list)
     notes_strengths: list[str] = field(default_factory=list)
     notes_gaps: list[str] = field(default_factory=list)
+    turn_scores: list[float] = field(default_factory=list)
+    severe_red_flag_total: int = 0
+    closing_requests: int = 0
+    interview_completed: bool = False
+    completion_reason: str = ""
+    phase: str = "warmup"  # warmup | deep_dive | pressure | wrap_up | completed
+    ownership_probed: bool = False
+    ladder_depth: int = 0
+    topic_scores: dict[str, list[float]] = field(default_factory=dict)
+    covered_topics: list[str] = field(default_factory=list)
+    pressure_asked: bool = False
+    wrap_up_asked: bool = False
+
+    def record_topic_score(self, topic: str, score: float) -> None:
+        t = (topic or "").strip()
+        if not t or t == "Giới thiệu":
+            return
+        if t not in self.covered_topics:
+            self.covered_topics.append(t)
+        self.topic_scores.setdefault(t, []).append(score)
+
+    def topic_scorecard_summary(self) -> dict[str, float]:
+        return {
+            topic: round(sum(vals) / len(vals), 1)
+            for topic, vals in self.topic_scores.items()
+            if vals
+        }
+
+    def weakest_topic(self) -> str:
+        summary = self.topic_scorecard_summary()
+        if not summary:
+            return ""
+        return min(summary.items(), key=lambda kv: kv[1])[0]
+
+    def running_avg_score(self) -> float:
+        if not self.turn_scores:
+            return 0.0
+        return round(sum(self.turn_scores) / len(self.turn_scores), 2)
+
+    def candidate_tier(self) -> str:
+        if not self.turn_scores:
+            return "unknown"
+        avg = self.running_avg_score()
+        if avg >= 7.0 and self.severe_red_flag_total == 0:
+            return "strong"
+        if avg < 4.5 or self.severe_red_flag_total >= 3:
+            return "weak"
+        return "average"
+
+    def score_turn_heuristic(
+        self,
+        answered_question: QuestionItem | None,
+        answer_text: str,
+        severe_flags: list[str],
+        minor_flags: list[str],
+    ) -> float:
+        """Chấm điểm tức thời (0ms) cho từng lượt để Interviewer tự quyết định đào sâu hay kết thúc."""
+        text = (answer_text or "").strip()
+        words = text.split()
+        score = 5.0
+
+        if answered_question is not None and answered_question.keywords:
+            lowered = text.lower()
+            hits = sum(1 for kw in answered_question.keywords if kw.lower() in lowered)
+            cov = hits / len(answered_question.keywords)
+            score += min(2.5, cov * 3.2)
+        elif len(words) >= 25:
+            score += 1.0
+
+        if len(words) >= 40:
+            score += 0.6
+        elif len(words) < 12:
+            score -= 1.2
+
+        depth_hits = len(_DEPTH_SIGNALS.findall(text))
+        score += min(1.4, depth_hits * 0.45)
+
+        score -= len(severe_flags) * 2.2
+        score -= len(minor_flags) * 0.8
+        if len(severe_flags) >= 2:
+            score = min(score, 3.5)
+        elif len(severe_flags) == 1:
+            score = min(score, 4.8)
+
+        return round(max(1.0, min(9.5, score)), 1)
 
     def next_planned_question(self) -> QuestionItem | None:
         for q in self.planned_questions:

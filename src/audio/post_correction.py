@@ -29,7 +29,39 @@ _PHONETIC_IT_RULES: list[tuple[str, str, str | None]] = [
     (r"\b(?:tuv|tù v|gpu v)\s*ram\b", "GPU VRAM", "vram"),
     (r"\b(?:gờ\s*pê\s*u|gi\s*pi\s*iu)\b", "GPU", "gpu"),
     (r"\bvi\s*ram\b", "VRAM", "vram"),
-    (r"\b(?:đọc\s*cơ|đóc\s*cơ)\b", "Docker", "docker"),
+    (r"\b(?:đếp\s*ốp\s*xì|đếp\s*ốp)\b", "DevOps", None),
+    (r"\b(?:đọc\s*cơ|đóc\s*cơ)\s*phai\b", "Dockerfile", None),
+    (r"\b(?:đọc\s*cơ|đóc\s*cơ)\s*căm\s*pâu\b", "Docker Compose", None),
+    (r"\b(?:đọc\s*cơ|đóc\s*cơ)\s*ích\s*no\b", ".dockerignore", None),
+    (r"\b(?:đọc\s*cơ|đóc\s*cơ)\s*lóc\b", "docker logs", None),
+    (r"\b(?:đọc\s*cơ|đóc\s*cơ)\b", "Docker", None),
+    (r"\b(?:man\s*ti\s*sờ\s*tây\s*biu)\b", "multi-stage build", None),
+    (r"\b(?:bấy\s*i\s*mây)\b", "base image", None),
+    (r"\b(?:gít\s*hắp\s*ắc\s*sần)\b", "GitHub Actions", None),
+    (r"\b(?:gít\s*hắp\s*xi\s*cờ\s*rết)\b", "GitHub Secrets", None),
+    (r"\b(?:gít\s*hắp)\b", "GitHub", None),
+    (r"\b(?:xi\s*ai\s*xi\s*đi)\b", "CI/CD", None),
+    (r"\b(?:a\s*gô\s*xi\s*đi)\b", "ArgoCD", None),
+    (r"\b(?:gít\s*ốp)\b", "GitOps", None),
+    (r"\b(?:te\s*ra\s*phom)\b", "Terraform", None),
+    (r"\b(?:tờ\s*rai\s*vi)\b", "Trivy", None),
+    (r"\b(?:pờ\s*rô\s*mê\s*thê\s*út)\b", "Prometheus", None),
+    (r"\b(?:gờ\s*ra\s*pha\s*na)\b", "Grafana", None),
+    (r"\b(?:en\s*gin\s*ích)\b", "Nginx", None),
+    (r"\b(?:rì\s*vớt\s*pờ\s*róc\s*xi)\b", "Reverse Proxy", None),
+    (r"\b(?:ây\s*đắp\s*liu\s*ét)\b", "AWS", None),
+    (r"\b(?:i\s*xi\s*tu)\b", "EC2", None),
+    (r"\b(?:ét\s*ét\s*hát)\b", "SSH", None),
+    (r"\b(?:nốt\s*dây\s*ét)\b", "Node.js", None),
+    (r"\b(?:phờ\s*lát\s*tơ)\b", "Flutter", None),
+    (r"\b(?:phai\s*ơ\s*bây)\b", "Firebase", None),
+    (r"\b(?:ét\s*qui\s*eo\s*lai)\b", "SQLite", None),
+    (r"\b(?:két\s*nét\s*guốc\s*i\s*mây)\b", "cached_network_image", None),
+    (r"\b(?:uốc\s*ma\s*nê\s*gơ)\b", "WorkManager", None),
+    (r"\b(?:ai\s*đem\s*pô\s*tên\s*xi\s*ki)\b", "idempotency key", None),
+    (r"\b(?:iu\s*iu\s*ai\s*đi)\b", "UUID", None),
+    (r"\b(?:cu\s*bơ\s*nét\s*tít)\b", "Kubernetes", None),
+    (r"\b(?:pai\s*lai)\b", "pipeline", None),
     (r"\b(?:pai\s*thơn|bi\s*thôn)\b", "Python", "python"),
     (r"\btitan\b", "Python", "python"),
     (r"\b(?:phát\s*ây\s*pi\s*ai|fast\s*ati)\b", "FastAPI", "fastapi"),
@@ -39,16 +71,54 @@ _PHONETIC_IT_RULES: list[tuple[str, str, str | None]] = [
     (r"\btối\s*ưuize\b", "tối ưu", None),
     (r"\b(?:lre|rắc|rác)\b", "RAG", "rag"),
     (r"\b(?:làm\s+kết|làm\s+két)\b", "làm cache", "cache"),
-    (r"\b(?:re\s*đít)\b", "Redis", "redis"),
+    (r"\b(?:re\s*đít|rít\s*đít)\b", "Redis", None),
+    (r"\b(?:pốt\s*gờ\s*rét\s*ét\s*qui\s*eo|pốt\s*gờ\s*rét)\b", "PostgreSQL", None),
+    (r"\b(?:a\s*pi\s*ai\s*ki)\b", "API key", None),
+    (r"\b(?:a\s*pi\s*ai)\b", "API", None),
+    (r"\b(?:pi\s*ai\s*ai)\b", "PII", None),
+    (r"\b(?:gạt\s*rêu)\b", "Guardrails", None),
+    (r"\b(?:chăn\s*kinh)\b", "chunking", None),
+    (r"\b(?:véc\s*tơ\s*đi\s*bi)\b", "Vector DB", None),
+    (r"\b(?:ha\s*lu\s*xi\s*nây\s*sần)\b", "hallucination", None),
+    (r"\b(?:ra\s*gát)\b", "RAGAS", None),
+    (r"\b(?:phây\s*phun\s*nét)\b", "Faithfulness", None),
+    (r"\b(?:pờ\s*rom\s*in\s*dếch\s*sần)\b", "Prompt Injection", None),
+    (r"\b(?:ra\s*gờ)\b", "RAG", None),
+    (r"\b(?:vi\s*eo\s*eo\s*em)\b", "vLLM", None),
+    (r"\b(?:lo\s*ra)\b", "LoRA", "lora"),
+    (r"\b(?:lây\s*tân\s*xi)\b", "latency", None),
+    (r"\b(?:bê\s*đê\s*ép|pi\s*đi\s*ép)\b", "PDF", None),
+    (r"\b(?:gờ\s*lô\s*bồ\s*lít)\b", "global list", None),
+    (r"\b(?:chai\s*ít\s*xép\s*pát)\b", "try except pass", None),
+    (r"\b(?:pắp\s*lích)\b", "public", None),
+    (r"\b(?:xì\s*líp)\b", "sleep", None),
+    (r"\b(?:sờ\s*trim\s*minh)\b", "streaming", None),
+    (r"\b(?:sơ\s*kít\s*bờ\s*rếch\s*cơ)\b", "Circuit Breaker", None),
+    (r"\b(?:mai\s*ét\s*qui\s*eo)\b", "MySQL", None),
+    (r"\b(?:ét\s*qui\s*eo)\b", "SQL", None),
     (r"\bllm\s+logo\b", "LLM local", "llm"),
     (r"\b(?:ô\s*la\s*ma)\b", "Ollama", "ollama"),
     (r"\b(?:bi\s*em\s*hai\s*lăm)\b", "BM25", "bm25"),
     (r"\b(?:véc\s*tơ)\b", "Vector", "vector"),
     (r"\b(?:ây\s*dần)\b", "Agent", "agent"),
     (r"\b(?:chan\s*phom\s*mơ)\b", "Transformer", "transformer"),
-    (r"\b(?:cu\s*bơ\s*nét\s*tít)\b", "Kubernetes", "kubernetes"),
     (r"\b(?:phây\s*ét)\b", "FAISS", "faiss"),
 ]
+
+_WEB_REACT_CUES = re.compile(
+    r"\b(?:frontend|phờ\s*răn\s*en|web|node\.?js|nốt\s*dây\s*ét|next\.?js|vite|html|css|"
+    r"javascript|typescript|fullstack|devops|nginx|bán\s*hàng|giao\s*diện)\b",
+    flags=re.IGNORECASE,
+)
+_AI_REACT_CUES = re.compile(
+    r"\b(?:agent|ây\s*dần|a\s*gần|llm|rag|ra\s*gờ|reasoning|observation|óp\s*sơ\s*vây\s*sần|"
+    r"ốp\s*sơ\s*vây\s*sần|tool|tuồn|tun|suy\s*luận|chatbot|ai\s*engineer)\b",
+    flags=re.IGNORECASE,
+)
+_QUANT_CUES = re.compile(
+    r"\b(?:quantization|lượng\s*tử|int4|fp16|ép\s*pê|llm|vllm|model|mô\s*đồ|gguf|awq|gptq)\b",
+    flags=re.IGNORECASE,
+)
 
 
 @dataclass
@@ -84,6 +154,18 @@ def _apply_phonetic_it_map(text: str, context_keywords: str) -> str:
     for pattern, repl, req_term in _PHONETIC_IT_RULES:
         if req_term is None or req_term in ctx_lower:
             out = re.sub(pattern, repl, out, flags=re.IGNORECASE)
+
+    # Phân biệt ngữ cảnh đa ngành: ReAct (AI Agent) vs ReactJS (Frontend), và INT4 vs "in bốn" tiếng Việt
+    combined_ctx = f"{out} {context_keywords or ''}"
+    if re.search(r"\b(?:ri\s*ắc|rì\s*ác)\b", out, flags=re.IGNORECASE):
+        has_ai_react = bool(_AI_REACT_CUES.search(combined_ctx))
+        has_web_react = bool(_WEB_REACT_CUES.search(combined_ctx))
+        react_target = "ReAct" if (has_ai_react and not has_web_react) else "ReactJS"
+        out = re.sub(r"\b(?:ri\s*ắc|rì\s*ác)\b", react_target, out, flags=re.IGNORECASE)
+
+    if re.search(r"\bin\s*bốn\b", out, flags=re.IGNORECASE) and _QUANT_CUES.search(combined_ctx):
+        out = re.sub(r"\bin\s*bốn\b", "INT4", out, flags=re.IGNORECASE)
+
     return re.sub(r"\s+", " ", out).strip()
 
 

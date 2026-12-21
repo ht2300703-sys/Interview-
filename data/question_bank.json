@@ -894,5 +894,109 @@
     "question": "Khi mở rộng hệ thống Web phỏng vấn AI từ 1 tiến trình đơn lẻ (in-memory session) lên nhiều worker/server, những điểm nghẽn trạng thái nào cần tách ra?",
     "expected_points": ["Chuyển trạng thái phiên hội thoại (memory, turns) từ dict trong RAM sang Redis hoặc PostgreSQL để nhiều worker dùng chung và không mất khi restart", "Tách file audio tạm từ ổ đĩa cục bộ sang object storage (S3/MinIO) có chính sách tự dọn dẹp", "Tách riêng dịch vụ suy luận nặng (STT/LLM/TTS) khỏi lớp Web API để scale độc lập từng thành phần"],
     "keywords": ["Scalability", "Redis", "PostgreSQL", "FastAPI", "System Design"]
+  },
+  {
+    "id": "devops_01",
+    "topic": "Infrastructure as Code",
+    "difficulty": "Middle",
+    "question": "Khi nhiều kỹ sư cùng chạy Terraform trên hạ tầng AWS, làm sao quản lý Remote State và State Locking để tránh xung đột ghi đè tài nguyên?",
+    "expected_points": ["Lưu terraform.tfstate trên remote backend (S3 có versioning và mã hóa SSE-KMS) thay vì commit lên Git", "Dùng cơ chế locking (DynamoDB hoặc S3 native lockfile) để ngăn 2 người apply cùng lúc", "Tách state theo môi trường (staging/prod) hoặc theo module/workspace để giảm bán kính ảnh hưởng (blast radius)"],
+    "keywords": ["Terraform", "AWS", "State Locking", "IaC", "DevOps"]
+  },
+  {
+    "id": "devops_02",
+    "topic": "CI/CD & GitOps",
+    "difficulty": "Middle",
+    "question": "So sánh mô hình GitOps (pull-based như ArgoCD) với push-based CI/CD truyền thống (GitHub Actions SSH/kubectl apply) về bảo mật và khả năng tự phục hồi drift?",
+    "expected_points": ["Pull-based không cần cấp quyền cluster admin ra ngoài CI runner; agent ArgoCD nằm trong cluster tự kéo cấu hình từ Git", "ArgoCD liên tục đối chiếu trạng thái thực tế với Git (reconciliation loop) để phát hiện và tự đồng bộ lại configuration drift", "Rollback nhanh và có lịch sử kiểm toán rõ ràng qua git revert"],
+    "keywords": ["ArgoCD", "GitOps", "CI/CD", "Kubernetes", "DevOps"]
+  },
+  {
+    "id": "devops_03",
+    "topic": "Kubernetes & Containers",
+    "difficulty": "Middle",
+    "question": "Trong Kubernetes, sự khác nhau giữa Liveness Probe, Readiness Probe và Startup Probe là gì? Cấu hình sai có thể gây hậu quả gì khi deploy?",
+    "expected_points": ["Readiness quyết định Pod có được nhận traffic từ Service hay không; Liveness quyết định khi nào kubelet cần restart container bị treo", "Startup Probe bảo vệ ứng dụng khởi động chậm khỏi bị Liveness giết sớm", "Nếu Liveness kiểm tra cả DB ngoài bị chậm, toàn bộ Pod có thể bị restart hàng loạt gây sập dây chuyền (cascading failure)"],
+    "keywords": ["Kubernetes", "Probes", "Deployment", "Reliability", "DevOps"]
+  },
+  {
+    "id": "devops_04",
+    "topic": "DevSecOps & Cloud Security",
+    "difficulty": "Middle",
+    "question": "Ngoài multi-stage build, bạn áp dụng những biện pháp bảo mật nào cho Docker image và pipeline CI trước khi đẩy lên production?",
+    "expected_points": ["Chạy container với non-root user, dùng base image tối giản (distroless/alpine/slim) và pin digest cố định", "Quét lỗ hổng CVE (Trivy/Grype) trong CI và chặn merge khi có lỗ hổng Critical/High", "Không bake secrets vào layer image hay ENV tĩnh; ký image (Cosign) và tạo SBOM"],
+    "keywords": ["Docker", "Trivy", "Security", "CI/CD", "DevOps"]
+  },
+  {
+    "id": "devops_05",
+    "topic": "Observability & Monitoring",
+    "difficulty": "Middle",
+    "question": "Trong stack Prometheus + Grafana + Loki, bạn thiết kế chiến lược alerting như thế nào để phát hiện sớm lỗi 5xx mà không gây bão cảnh báo (alert fatigue)?",
+    "expected_points": ["Cảnh báo theo triệu chứng ảnh hưởng người dùng (SLO/error budget burn rate, tỷ lệ 5xx trên tổng request) thay vì chỉ cảnh báo CPU cao", "Dùng thời lượng chờ (`for: 5m`), grouping, inhibition và deduplication trên Alertmanager trước khi gửi Slack", "Gắn correlation/trace ID hoặc nhãn service/pod để nhảy thẳng từ alert Grafana sang log tương ứng trong Loki"],
+    "keywords": ["Prometheus", "Grafana", "Loki", "Observability", "DevOps"]
+  },
+  {
+    "id": "devops_06",
+    "topic": "Kubernetes & Containers",
+    "difficulty": "Middle",
+    "question": "So sánh Rolling Update, Blue-Green và Canary Deployment trên Kubernetes? Khi nào bạn chọn từng chiến lược cho hệ thống microservices?",
+    "expected_points": ["Rolling Update tiết kiệm tài nguyên nhưng có giai đoạn chạy song song 2 phiên bản (cần tương thích ngược API/DB)", "Blue-Green chuyển traffic tức thì và rollback rất nhanh nhưng tốn gấp đôi tài nguyên trong lúc phát hành", "Canary đẩy dần 5-10% traffic để kiểm chứng metric thực tế trước khi mở rộng, phù hợp thay đổi rủi ro cao"],
+    "keywords": ["Kubernetes", "Canary", "Blue-Green", "Deployment", "DevOps"]
+  },
+  {
+    "id": "devops_07",
+    "topic": "DevSecOps & Cloud Security",
+    "difficulty": "Senior",
+    "question": "Làm sao quản lý Secrets an toàn trong quy trình GitOps với ArgoCD và Kubernetes mà không để lộ mật khẩu trên Git repository?",
+    "expected_points": ["Không bao giờ lưu Kubernetes Secret dạng base64 thuần trên Git vì base64 không phải mã hóa", "Dùng External Secrets Operator kết hợp AWS Secrets Manager/HashiCorp Vault, hoặc mã hóa bằng Sealed Secrets/SOPS", "Bật xoay vòng secret định kỳ (rotation) và giới hạn quyền truy cập theo IRSA/IAM Role cho từng Pod"],
+    "keywords": ["Secrets", "ArgoCD", "GitOps", "AWS", "Security"]
+  },
+  {
+    "id": "devops_08",
+    "topic": "Kubernetes & Containers",
+    "difficulty": "Senior",
+    "question": "Khi Pod trên Kubernetes liên tục bị `OOMKilled` hoặc `CrashLoopBackOff` trên production, quy trình chẩn đoán và xử lý tận gốc của bạn là gì?",
+    "expected_points": ["Kiểm tra `kubectl describe pod`, `kubectl logs --previous` và metric memory usage trên Prometheus so với `requests`/`limits`", "Phân biệt memory leak trong ứng dụng với việc đặt `memory limit` quá thấp so với đỉnh tải thực tế", "Thiết lập requests/limits sát tải thực, cấu hình HPA và bật profiling/heap dump để xử lý tận gốc thay vì chỉ tăng RAM mù quáng"],
+    "keywords": ["Kubernetes", "OOMKilled", "Debugging", "Prometheus", "DevOps"]
+  },
+  {
+    "id": "devops_09",
+    "topic": "CI/CD & GitOps",
+    "difficulty": "Middle",
+    "question": "Làm sao tối ưu thời gian chạy pipeline GitHub Actions cho một repo nhiều microservices để không phải build và test lại toàn bộ mỗi khi sửa 1 service?",
+    "expected_points": ["Dùng path filtering (`paths` hoặc `dorny/paths-filter`) để chỉ trigger build/test cho service có thay đổi", "Bật cache cho dependencies và Docker Buildx layer cache (registry cache hoặc GitHub Actions cache)", "Chạy song song các job lint/unit-test bằng matrix strategy và tách bước scan nặng sang điều kiện phù hợp"],
+    "keywords": ["GitHub Actions", "CI/CD", "Microservices", "Docker", "DevOps"]
+  },
+  {
+    "id": "devops_10",
+    "topic": "DevSecOps & Cloud Security",
+    "difficulty": "Senior",
+    "question": "Trong kiến trúc AWS + Kubernetes (EKS), bạn thiết kế phân tách mạng (VPC, Public/Private Subnet) và phân quyền IAM (IRSA) như thế nào theo nguyên tắc đặc quyền tối thiểu?",
+    "expected_points": ["Đặt Worker Node và Database trong Private Subnet không có Public IP; chỉ đặt Load Balancer/NAT Gateway ở Public Subnet", "Dùng IAM Roles for Service Accounts (IRSA/Pod Identity) để cấp quyền AWS riêng cho từng Pod thay vì gắn quyền rộng vào EC2 Node Role", "Siết Security Group và Kubernetes NetworkPolicy để chỉ cho phép traffic giữa các microservices hợp lệ"],
+    "keywords": ["AWS", "Kubernetes", "IAM", "Security", "DevOps"]
+  },
+  {
+    "id": "devops_11",
+    "topic": "Kubernetes & Containers",
+    "difficulty": "Junior",
+    "question": "Khi chạy nhiều container bằng Docker Compose, các container giao tiếp với nhau qua mạng nội bộ như thế nào và file `.dockerignore` có tác dụng gì?",
+    "expected_points": ["Docker Compose tạo bridge network riêng cho phép container gọi nhau bằng tên service thay vì localhost hay IP cứng", "`.dockerignore` loại bỏ thư mục thừa (`node_modules`, `.git`, `.env`) khỏi build context để giảm kích thước image, tăng tốc build và tránh lộ file nhạy cảm", "Có thể khai báo `depends_on` kèm `healthcheck` để kiểm soát thứ tự khởi động"],
+    "keywords": ["Docker", "Docker Compose", "Networking", "DevOps"]
+  },
+  {
+    "id": "devops_12",
+    "topic": "Observability & Monitoring",
+    "difficulty": "Junior",
+    "question": "Khi Nginx làm Reverse Proxy trả về lỗi `502 Bad Gateway` hoặc `504 Gateway Timeout`, bạn kiểm tra và phân biệt nguyên nhân theo các bước nào?",
+    "expected_points": ["502 thường do upstream service bị sập, sai port/hostname hoặc từ chối kết nối; 504 do upstream xử lý quá chậm vượt quá `proxy_read_timeout`", "Kiểm tra error log của Nginx (`/var/log/nginx/error.log`), trạng thái container/service upstream và thử `curl` trực tiếp vào cổng backend", "Kiểm tra kết nối mạng giữa Nginx và backend (Docker network, firewall/Security Group)"],
+    "keywords": ["Nginx", "Reverse Proxy", "Debugging", "Networking", "DevOps"]
+  },
+  {
+    "id": "devops_13",
+    "topic": "CI/CD & GitOps",
+    "difficulty": "Junior",
+    "question": "Trong pipeline CI/CD cơ bản trên GitHub Actions, bạn tổ chức các bước test, build và quản lý biến môi trường (`.env` / Secrets) như thế nào để tránh lộ thông tin nhạy cảm?",
+    "expected_points": ["Tách rõ bước lint/unit test chạy trên Pull Request trước khi cho phép merge vào nhánh chính", "Không commit file `.env` hay SSH key lên Git; lưu vào GitHub Secrets và nạp lúc chạy workflow", "Gắn tag image theo commit SHA hoặc version thay vì chỉ dùng `:latest` để dễ truy vết và rollback"],
+    "keywords": ["GitHub Actions", "CI/CD", "Secrets", "Git", "DevOps"]
   }
 ]

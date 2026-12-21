@@ -36,6 +36,7 @@
     ragBankMeta: $("rag-bank-meta"),
     startForm: $("start-form"),
     roleInput: $("role-input"),
+    levelSelect: $("level-select"),
     cvFile: $("cv-file"),
     jdInput: $("jd-input"),
     startBtn: $("start-btn"),
@@ -503,6 +504,9 @@
     try {
       const formData = new FormData();
       formData.append("role_topic", els.roleInput.value.trim());
+      if (els.levelSelect) {
+        formData.append("candidate_level", els.levelSelect.value);
+      }
       formData.append("jd_text", els.jdInput.value.trim());
       if (state.sessionId) {
         formData.append("session_id", state.sessionId);
