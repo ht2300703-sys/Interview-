@@ -32,7 +32,7 @@ from src.config import (
     WHISPER_DEVICE,
     WHISPER_MODEL,
 )
-from src.rag.document_loader import PDFExtractionError, extract_text_from_pdf
+from src.rag.document_loader import PDFExtractionError, extract_text_from_cv, extract_text_from_pdf
 from src.rag.retriever import HybridQuestionRetriever, get_role_allowed_topics, is_role_in_bank
 
 DEFAULT_ROLE = "AI Engineer (RAG, LLM, Python, Docker, Redis)"
@@ -164,18 +164,19 @@ async def start_session(
 
     cv_text = ""
     if cv_file is not None and cv_file.filename:
-        tmp_pdf = os.path.join(TMP_AUDIO_DIR, f"cv_{uuid.uuid4().hex[:8]}.pdf")
+        ext = os.path.splitext(cv_file.filename)[1].lower() or ".pdf"
+        tmp_cv = os.path.join(TMP_AUDIO_DIR, f"cv_{uuid.uuid4().hex[:8]}{ext}")
         try:
             raw_bytes = await cv_file.read()
-            with open(tmp_pdf, "wb") as f:
+            with open(tmp_cv, "wb") as f:
                 f.write(raw_bytes)
-            cv_text = extract_text_from_pdf(tmp_pdf)
+            cv_text = extract_text_from_cv(tmp_cv, filename=cv_file.filename)
         except PDFExtractionError as exc:
-            raise HTTPException(status_code=400, detail=f"Lỗi đọc CV PDF: {exc}") from exc
+            raise HTTPException(status_code=400, detail=f"Lỗi đọc CV: {exc}") from exc
         finally:
-            if os.path.exists(tmp_pdf):
+            if os.path.exists(tmp_cv):
                 try:
-                    os.remove(tmp_pdf)
+                    os.remove(tmp_cv)
                 except OSError:
                     pass
 
@@ -367,6 +368,7 @@ def _run_audio_pipeline(
             "phase": agent.memory.phase,
             "ladder_depth": agent.memory.ladder_depth,
             "covered_topics": list(agent.memory.covered_topics),
+            "checklist": agent.memory.checklist_summary(),
             "topic_scorecard": agent.memory.topic_scorecard_summary(),
             "running_avg_score": agent.memory.running_avg_score(),
             "candidate_tier": agent.memory.candidate_tier(),
@@ -484,6 +486,7 @@ def text_turn(session_id: str, req: TextTurnRequest) -> dict[str, Any]:
             "phase": agent.memory.phase,
             "ladder_depth": agent.memory.ladder_depth,
             "covered_topics": list(agent.memory.covered_topics),
+            "checklist": agent.memory.checklist_summary(),
             "topic_scorecard": agent.memory.topic_scorecard_summary(),
             "running_avg_score": agent.memory.running_avg_score(),
             "candidate_tier": agent.memory.candidate_tier(),

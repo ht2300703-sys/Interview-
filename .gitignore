@@ -4,4 +4,5 @@ __pycache__/
 .env
 tmp_audio/
 models/
+models
 .DS_Store

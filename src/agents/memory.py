@@ -116,6 +116,15 @@ _DEPTH_SIGNALS = re.compile(
 
 
 @dataclass
+class ChecklistItem:
+    topic: str
+    status: str = "pending"  # "pending" | "passed" | "needs_improvement" | "failed"
+    turns_spent: int = 0
+    score: float = 0.0
+    evidence: str = ""
+
+
+@dataclass
 class TurnRecord:
     question: str
     answer_raw: str
@@ -155,8 +164,65 @@ class InterviewMemory:
     ladder_depth: int = 0
     topic_scores: dict[str, list[float]] = field(default_factory=dict)
     covered_topics: list[str] = field(default_factory=list)
+    checklist: list[ChecklistItem] = field(default_factory=list)
     pressure_asked: bool = False
     wrap_up_asked: bool = False
+
+    def init_checklist(self, max_items: int = 4) -> None:
+        """Khởi tạo Checklist các mảng năng lực cần kiểm chứng (mỗi mục 1 topic độc nhất)."""
+        seen: set[str] = set()
+        items: list[ChecklistItem] = []
+        for q in self.planned_questions:
+            t = (q.topic or "").strip()
+            if t and t.lower() not in seen:
+                seen.add(t.lower())
+                items.append(ChecklistItem(topic=t))
+                if len(items) >= max_items:
+                    break
+        self.checklist = items
+
+    def update_checklist(
+        self,
+        topic: str,
+        score: float,
+        severe_count: int = 0,
+        evidence: str = "",
+    ) -> None:
+        """Cập nhật trạng thái 1 mục trong Checklist sau khi ứng viên trả lời."""
+        t_low = (topic or "").strip().lower()
+        if not t_low or not self.checklist:
+            return
+        for item in self.checklist:
+            if item.topic.lower() == t_low:
+                item.turns_spent += 1
+                item.score = round(score, 1) if item.turns_spent == 1 else round((item.score + score) / 2.0, 1)
+                if evidence:
+                    item.evidence = evidence[:120]
+                if severe_count > 0 or item.score < 4.5:
+                    item.status = "failed"
+                elif item.score >= 6.5:
+                    item.status = "passed"
+                else:
+                    item.status = "needs_improvement"
+                break
+
+    def pending_checklist_topics(self) -> list[str]:
+        return [item.topic for item in self.checklist if item.status == "pending"]
+
+    def is_checklist_complete(self) -> bool:
+        return bool(self.checklist) and all(item.status != "pending" for item in self.checklist)
+
+    def checklist_summary(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "topic": item.topic,
+                "status": item.status,
+                "turns_spent": item.turns_spent,
+                "score": item.score,
+                "evidence": item.evidence,
+            }
+            for item in self.checklist
+        ]
 
     def record_topic_score(self, topic: str, score: float) -> None:
         t = (topic or "").strip()

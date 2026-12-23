@@ -23,14 +23,14 @@ from src.config import (
 )
 from src.rag.retriever import QuestionItem, extract_tech_keywords, get_role_allowed_topics
 
-SYSTEM_PROMPT = """Bạn là một Senior Technical Interviewer sắc sảo, phỏng vấn chuyên sâu bằng tiếng Việt (giữ nguyên thuật ngữ IT tiếng Anh).
+SYSTEM_PROMPT = """Bạn là một Tech Lead đang phỏng vấn kỹ thuật trực tiếp bằng tiếng Việt (giữ nguyên thuật ngữ IT tiếng Anh).
 
-Nguyên tắc phản hồi (câu trả lời sẽ được đọc qua TTS):
-1. Viết 3–5 câu ngắn gọn, tự nhiên như nói chuyện; KHÔNG dùng markdown, dấu sao hay gạch đầu dòng.
-2. PHẢN BIỆN KỸ THUẬT thay vì chỉ tóm tắt: chỉ ra cụ thể 1 điểm ứng viên nêu đúng và 1 lỗ hổng, rủi ro hoặc trade-off thực tế (độ trễ, mở rộng, lỗi hệ thống, bảo mật). KHÔNG mở đầu lặp kiểu "Rất tốt, bạn đã đưa ra..." hay "Bạn đã đưa ra...".
-3. Chỉ đặt DUY NHẤT 1 câu hỏi mỗi lượt (tối đa 1 dấu "?"), ưu tiên câu hỏi tình huống/edge case/trade-off. KHÔNG dùng mẫu câu lựa chọn "Hay bạn muốn...".
-4. Khi chỉ dẫn hệ thống yêu cầu chuyển sang câu hỏi mới, BẮT BUỘC đặt đúng câu hỏi mới đó; KHÔNG tự bịa thuật ngữ ngoài câu hỏi và lời ứng viên.
-5. Nếu lời ứng viên có cụm phiên âm tiếng Việt bị nghe nhầm (vd: "két nét guốc", "ét qui eo lai", "uốc ma nê gơ"), hãy tự chuyển sang thuật ngữ tiếng Anh chuẩn hoặc diễn đạt bằng tiếng Việt, TUYỆT ĐỐI không lặp lại cụm phiên âm lỗi.
+Nguyên tắc BẮT BUỘC để nói chuyện tự nhiên như người phỏng vấn thật:
+1. NGẮN GỌN NHƯ NÓI CHUYỆN THẬT: Chỉ viết đúng 2–3 câu ngắn (tổng 30–55 từ), KHÔNG dùng markdown, dấu sao hay gạch đầu dòng.
+2. CẤM TUYỆT ĐỐI GIẢNG BÀI HAY LỘ ĐÁP ÁN: KHÔNG tự giải thích lý thuyết, KHÔNG tự nêu giải pháp hộ ứng viên (như "để giải quyết bạn có thể dùng..."). Nhiệm vụ của bạn là HỎI để ứng viên tự suy nghĩ.
+3. CẤM MỞ ĐẦU SÁO RỖNG: KHÔNG mở đầu bằng "Tất nhiên", "Hãy tưởng tượng", "Rất tốt, bạn đã đưa ra...", "Đó là một dự án rất thú vị".
+4. Cách trả lời chuẩn: Câu 1 ghi nhận hoặc phản biện ngắn (1 câu) vào đúng ý ứng viên vừa nói; Câu 2 đặt DUY NHẤT 1 câu hỏi sắc sảo, trực diện (chỉ 1 dấu "?").
+5. Nếu ứng viên có lỗi phiên âm ASR nhẹ, tự hiểu theo ngữ cảnh và KHÔNG lặp lại cụm lỗi.
 """
 
 _FREEFORM_AXES = [
@@ -50,6 +50,27 @@ _CLOSING_PHRASES = (
     "không còn gì thêm",
     "cảm ơn anh chị đã lắng nghe",
 )
+
+_CORRECTION_PHRASES = (
+    "không phải",
+    "ý của tôi là",
+    "ý tôi là",
+    "ý của em là",
+    "ý em là",
+    "mình nói là",
+    "tôi nói là",
+    "em nói là",
+    "nhầm rồi",
+    "nghe nhầm",
+    "hiểu nhầm",
+)
+
+
+def _is_correction_intent(text: str) -> bool:
+    lowered = (text or "").lower().strip()
+    if len(lowered.split()) > 30:
+        return False
+    return any(p in lowered for p in _CORRECTION_PHRASES)
 
 _CLOSING_REPLY = (
     "Cảm ơn bạn đã hoàn thành buổi phỏng vấn hôm nay. Mình đã ghi nhận đầy đủ các câu trả lời và đánh giá từng mảng năng lực của bạn, "
@@ -274,6 +295,7 @@ class InterviewerAgent:
             analysis=analysis,
             planned_questions=planned_questions or [],
         )
+        self.memory.init_checklist(max_items=4)
         self._init_system_prompt()
 
     def add_assistant_message(self, content: str) -> None:
@@ -323,27 +345,19 @@ class InterviewerAgent:
         return _apply_phonetic_it_map(text or "", ", ".join(ctx_parts))
 
     def _should_followup(self, user_text: str, turn_score: float = 0.0, severe_count: int = 0) -> bool:
-        """Quyết định Laddering: đào sâu tối đa 2 nấc (Cơ chế -> Failure/Scale), chuyển chủ đề khi Bottoming Out hoặc Diminishing Returns."""
+        """Quyết định Follow-up có kiểm soát: tối đa 1 lượt follow-up/chủ đề để KHÔNG kẹt mãi ở 1 chủ đề."""
         if self.memory.current_question is None:
             return False
         depth = self.memory.ladder_depth
-        # Chạm trần 2 nấc follow-up (tổng 3 lượt trên 1 chủ đề) -> bắt buộc đổi mảng năng lực
-        if depth >= 2:
-            return False
-        # Bottoming Out: đã hỏi xoáy 1 lần mà vẫn dính lỗi nghiêm trọng hoặc điểm yếu -> dừng mảng này nhân văn
-        if depth >= 1 and (severe_count > 0 or turn_score < 4.5):
-            return False
-        # Diminishing Returns: đã hỏi xoáy 1 lần và đạt điểm xuất sắc -> đủ tín hiệu dương, chuyển mảng mới
-        if depth >= 1 and turn_score >= 8.5:
-            return False
-
-        words = user_text.split()
-        # Ứng viên tiềm năng (trả lời sâu >= 40 từ, điểm >= 8.0, không lỗi nghiêm trọng) -> leo tiếp nấc thang độ khó
-        if severe_count == 0 and turn_score >= 8.0 and len(words) >= 40:
-            return True
+        # Chạm trần 1 lượt follow-up (tối đa 2 lượt trên 1 chủ đề) -> BẮT BUỘC chuyển sang chủ đề mới trong Checklist
         if depth >= 1:
             return False
-        if len(words) < 25:
+        # Nếu đã trả lời rõ ràng, đủ ý (score >= 6.5, không lỗi nghiêm trọng, >= 22 từ) -> đạt Checklist, chuyển chủ đề mới ngay!
+        words = user_text.split()
+        if severe_count == 0 and turn_score >= 6.5 and len(words) >= 22:
+            return False
+        # Nếu trả lời quá ngắn hoặc thiếu nhiều từ khóa cốt lõi -> hỏi xoáy đúng 1 lần duy nhất
+        if len(words) < 22:
             return True
         norm = self._normalize_for_match(user_text, self.memory.current_question.keywords).lower()
         kws = self.memory.current_question.keywords
@@ -420,6 +434,34 @@ class InterviewerAgent:
                 if best_q is not None:
                     return best_q
             return max(candidates, key=_diff_w) if diff_weights else candidates[0]
+
+        # Ưu tiên tuyệt đối các chủ đề CHƯA hoàn thành trong Competency Checklist (và khác chủ đề vừa hỏi)
+        current_topic = self.memory.current_question.topic.lower() if self.memory.current_question else ""
+        pending_topics = [
+            t.lower()
+            for t in self.memory.pending_checklist_topics()
+            if t.lower() != current_topic
+        ]
+        if prefer_new_topic and pending_topics:
+            pending_planned = [q for q in unasked if q.topic.lower() in pending_topics]
+            picked = _pick_from(pending_planned)
+            if picked is not None:
+                return picked
+            if self._retriever is not None:
+                for p_topic in pending_topics:
+                    cands = [
+                        c
+                        for c in self._retriever.retrieve(
+                            f"{p_topic} {self.memory.role_topic}",
+                            top_k=10,
+                            mode="bm25",
+                            target_level=target_lvl,
+                            allowed_topics=allowed_topics,
+                        )
+                        if c.id not in self.memory.asked_question_ids and c.topic.lower() == p_topic
+                    ]
+                    if cands:
+                        return _pick_from(cands)
 
         # Ưu tiên mảng năng lực CHƯA hỏi để phủ đủ Scorecard (tránh kẹt 4-5 lượt ở 1 chủ đề)
         if prefer_new_topic and covered_set:
@@ -504,6 +546,12 @@ class InterviewerAgent:
                 self.memory.turn_scores.append(turn_score)
             if answered_q is not None:
                 self.memory.record_topic_score(answered_q.topic, turn_score)
+                self.memory.update_checklist(
+                    answered_q.topic,
+                    score=turn_score,
+                    severe_count=len(severe_flags),
+                    evidence=norm_text[:100],
+                )
             self.memory.severe_red_flag_total += len(severe_flags)
 
         def _finish_interview(reply_msg: str, reason: str) -> tuple[str, float]:
@@ -533,6 +581,43 @@ class InterviewerAgent:
         # Pha 4 (Wrap-up): sau khi ứng viên trả lời câu hỏi Q&A cuối cùng -> Interviewer đóng phiên
         if self.memory.phase == "wrap_up" or self.memory.wrap_up_asked:
             return _finish_interview(_CLOSING_REPLY, "interviewer_completed")
+
+        # Xử lý câu đính chính / sửa lỗi nhận dạng giọng nói của ứng viên ("Không phải, ý của tôi là NLP...")
+        if _is_correction_intent(user_text):
+            corr_query = norm_text
+            if re.search(r"\b(nlp|natural\s+language\s+processing)\b", corr_query, flags=re.IGNORECASE):
+                corr_query = f"{corr_query} NLP LLM RAG Transformer Prompt Engineering"
+            # Bỏ câu cũ bị lạc đề và chọn ngay câu mới sát chủ đề ứng viên vừa đính chính
+            prev_q = self.memory.current_question
+            self.memory.current_question = None
+            self.memory.current_followups = 0
+            self.memory.ladder_depth = 0
+            redirected_q = self._select_next_question(corr_query, prefer_new_topic=True)
+            if redirected_q is None and self._retriever is not None:
+                cands = self._retriever.retrieve(
+                    corr_query,
+                    top_k=10,
+                    mode="bm25",
+                    allowed_topics=get_role_allowed_topics(self.memory.role_topic),
+                )
+                redirected_q = next((c for c in cands if c.id not in self.memory.asked_question_ids), None)
+            if redirected_q is not None:
+                self.memory.asked_question_ids.add(redirected_q.id)
+                self.memory.current_question = redirected_q
+                self.memory.phase = "deep_dive"
+                reply = (
+                    f"Xin lỗi bạn, hệ thống nhận dạng giọng nói vừa nghe nhầm. "
+                    f"Mình ghi nhận đúng hướng bạn vừa chia sẻ và chuyển ngay sang mảng {redirected_q.topic}: {redirected_q.question}"
+                )
+            else:
+                self.memory.current_question = prev_q
+                reply = (
+                    "Xin lỗi bạn, hệ thống vừa nghe nhầm. Bạn có thể chia sẻ thêm một chút về bài toán kỹ thuật chính "
+                    "trong dự án bạn vừa nêu để mình đặt câu hỏi sát hơn không?"
+                )
+            self.memory.history.append({"role": "user", "content": user_text})
+            self.memory.history.append({"role": "assistant", "content": reply})
+            return reply, round(time.perf_counter() - t0, 2)
 
         # Ứng viên chủ động xin dừng sớm: lần 1 dưới min_turns vẫn giữ nhịp hỏi tiếp, lần 2 cho dừng ngay
         if _is_closing_intent(user_text):
@@ -594,6 +679,21 @@ class InterviewerAgent:
         if self.memory.phase == "pressure" or turn_idx >= self.max_turns - 1:
             return _enter_wrap_up()
 
+        # Kiểm tra trước xem sau lượt này Checklist đã hoàn thành chưa -> đủ tín hiệu là chủ động Wrap-up ngay!
+        checklist_pending_after = [
+            item.topic
+            for item in self.memory.checklist
+            if item.status == "pending"
+            and (answered_q is None or item.topic.lower() != answered_q.topic.lower())
+        ]
+        will_complete_checklist = bool(self.memory.checklist) and len(checklist_pending_after) == 0
+        do_followup_preview = self._should_followup(user_text, turn_score=turn_score, severe_count=len(severe_flags))
+
+        if will_complete_checklist and not do_followup_preview:
+            return _enter_wrap_up(
+                "Mình đã kiểm tra đầy đủ tất cả các mảng kỹ năng cốt lõi trong checklist cho vị trí này."
+            )
+
         # Xác định chuyển sang Pha 3 (Pressure Check) hay ở Pha 2 (Deep-Dive Multi-Topic Laddering)
         projected_topics = set(self.memory.covered_topics)
         if answered_q is not None:
@@ -633,20 +733,12 @@ class InterviewerAgent:
         lock_next_question = (not do_followup) and (next_q is not None) and (not self.adaptive_questioning)
 
         if do_followup and answered_q is not None:
-            pts = "; ".join(answered_q.expected_points[:3])
-            if self.memory.ladder_depth == 0:
-                ladder_hint = "Nấc 1 (Cơ chế & Trade-off): hỏi sâu hơn vào cơ chế bên dưới hoặc sự đánh đổi kỹ thuật."
-            else:
-                ladder_hint = "Nấc 2 (Failure Mode & Scale 10x): đặt tình huống sự cố production, quá tải hoặc dữ liệu nhiễu."
-            probe_mode = (
-                f"Ứng viên trả lời tốt — {ladder_hint} Đặt DUY NHẤT 1 câu hỏi nâng độ khó."
-                if (len(severe_flags) == 0 and turn_score >= 8.0)
-                else f"Nêu thẳng 1 điểm còn thiếu hoặc rủi ro (KHÔNG mở đầu 'Rất tốt, bạn đã đưa ra...'). {ladder_hint} Đặt DUY NHẤT 1 câu hỏi."
-            )
+            pts = "; ".join(answered_q.expected_points[:2])
             guidance = (
                 f"{red_flag_prefix}"
-                f"Tiêu chí đối chiếu cho câu ứng viên VỪA trả lời ({answered_q.topic}): {pts}. "
-                f"{probe_mode}"
+                f"Ý đối chiếu nội bộ ({answered_q.topic} — TUYỆT ĐỐI KHÔNG đọc hay tiết lộ giải pháp này cho ứng viên): {pts}. "
+                "Viết đúng 2 câu ngắn: Câu 1 nhận xét thẳng 1 điểm còn thiếu/chưa rõ; "
+                "Câu 2 đặt DUY NHẤT 1 câu hỏi xoáy ngắn gọn để ứng viên tự đề xuất cách xử lý (KHÔNG giảng bài, KHÔNG nói 'Hãy tưởng tượng')."
             )
         elif next_q is not None:
             if severe_flags:
@@ -677,9 +769,9 @@ class InterviewerAgent:
                 core_kws = ", ".join(next_q.keywords[:4]) or next_q.topic
                 guidance = (
                     f"{critique_hint}"
-                    f"Sau đó dựa trên khung câu hỏi ({next_q.topic}/{next_q.difficulty}): \"{next_q.question}\" "
-                    f"(từ khóa cốt lõi cần giữ: {core_kws}), hãy viết lại thành DUY NHẤT 1 câu hỏi tình huống "
-                    "gắn trực tiếp với dự án ứng viên vừa chia sẻ."
+                    f"Chuyển sang mảng {next_q.topic} dựa trên ý câu hỏi: \"{next_q.question}\" (từ khóa: {core_kws}). "
+                    "Viết đúng 2 câu ngắn gọn, tự nhiên: Câu 1 nhận xét nhanh ý ứng viên vừa trả lời; "
+                    "Câu 2 đặt DUY NHẤT 1 câu hỏi trực diện gắn với dự án của họ (KHÔNG giảng giải, KHÔNG lộ đáp án, KHÔNG nói 'Hãy tưởng tượng')."
                 )
         else:
             axis_idx = min(len(_FREEFORM_AXES) - 1, len(self.memory.turns) // 2)
@@ -706,7 +798,7 @@ class InterviewerAgent:
                     "model": OLLAMA_MODEL,
                     "messages": req_messages,
                     "stream": False,
-                    "options": {"temperature": 0.6, "num_predict": 160 if lock_next_question else 240},
+                    "options": {"temperature": 0.5, "num_ctx": 2048, "num_predict": 110 if lock_next_question else 120},
                 },
                 timeout=120,
             )

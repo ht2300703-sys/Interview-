@@ -239,6 +239,71 @@ class TestOfflineUnitSuite(unittest.TestCase):
         self.assertEqual(len(r_eval.json()["criteria"]), 4)
         self.assertGreater(r_eval.json()["overall_score"], 0.0)
 
+    def test_checklist_progression_no_topic_stuck_and_early_stop(self):
+        from src.rag.retriever import QuestionItem
+
+        planned = [
+            QuestionItem("q1", "RAG", "Junior", "RAG là gì?", ["Giảm hallucination"], ["RAG", "hallucination"]),
+            QuestionItem("q2", "RAG", "Middle", "Hybrid Search là gì?", ["BM25 + Dense"], ["BM25", "Hybrid"]),
+            QuestionItem("q3", "LLM", "Middle", "KV Cache là gì?", ["Cache K và V"], ["KV Cache", "VRAM"]),
+            QuestionItem("q4", "Python & Backend", "Junior", "Async trong Python là gì?", ["Event loop"], ["async", "Python"]),
+        ]
+        agent = InterviewerAgent("AI Engineer", min_turns=12, max_turns=18)
+        agent.reset("AI Engineer", planned_questions=planned)
+
+        # Checklist phải gom đúng 3 chủ đề độc nhất: RAG, LLM, Python & Backend
+        self.assertEqual([c.topic for c in agent.memory.checklist], ["RAG", "LLM", "Python & Backend"])
+
+        fake_resp = MagicMock()
+        fake_resp.json.return_value = {"message": {"content": "Ghi nhận phần giải thích của bạn."}}
+        asked_topics = []
+
+        answers_by_topic = {
+            "RAG": "Em dùng RAG để truy xuất tài liệu nội bộ giúp giảm hallucination cho LLM, cập nhật tri thức mới mà không cần fine-tune lại model, tối ưu latency tốt.",
+            "LLM": "KV Cache lưu lại ma trận Key và Value của token trước đó trong VRAM để tránh tính lại mỗi bước autoregressive, giảm mạnh latency và tăng throughput.",
+            "Python & Backend": "Trong Python, async dùng event loop xử lý đồng thời nhiều tác vụ I/O-bound như gọi API hay database mà không block luồng chính, cải thiện throughput rất tốt.",
+        }
+
+        # Lượt 1: giới thiệu -> Agent chọn chủ đề 1
+        with patch("src.agents.interviewer.requests.post", return_value=fake_resp):
+            agent.respond("Em là sinh viên năm 3 UIT, làm đồ án trợ lý phỏng vấn kỹ thuật.")
+            asked_topics.append(agent.memory.current_question.topic)
+
+            # Lượt 2: trả lời tốt chủ đề 1 -> phải chuyển sang chủ đề 2 (KHÔNG kẹt lại chủ đề 1!)
+            agent.respond(answers_by_topic[asked_topics[-1]])
+            asked_topics.append(agent.memory.current_question.topic)
+
+            # Lượt 3: trả lời tốt chủ đề 2 -> chuyển sang chủ đề 3
+            agent.respond(answers_by_topic[asked_topics[-1]])
+            asked_topics.append(agent.memory.current_question.topic)
+
+            # Lượt 4: trả lời tốt chủ đề 3 -> ĐỦ CHECKLIST -> chủ động Wrap-up ngay (dù chưa tới min_turns=12!)
+            reply_wrap, _ = agent.respond(answers_by_topic[asked_topics[-1]])
+
+        self.assertEqual(len(set(asked_topics)), 3)  # Không bị kẹt lặp lại 1 chủ đề
+        self.assertTrue(agent.memory.is_checklist_complete())
+        self.assertEqual(agent.memory.phase, "wrap_up")
+        self.assertIn("checklist", reply_wrap.lower())
+
+    def test_correction_intent_redirects_to_nlp_instead_of_redis(self):
+        from src.rag.retriever import QuestionItem
+
+        planned = [
+            QuestionItem("sys_01", "AI System Design", "Middle", "Mở rộng in-memory session sang Redis?", ["Redis"], ["Redis", "session"]),
+            QuestionItem("llm_01", "LLM", "Junior", "Self-Attention trong Transformer hoạt động thế nào?", ["Q K V"], ["NLP", "Transformer", "LLM"]),
+            QuestionItem("rag_01", "RAG", "Junior", "RAG là gì và giảm hallucination ra sao?", ["RAG"], ["RAG", "NLP", "LLM"]),
+        ]
+        agent = InterviewerAgent("AI Engineer", min_turns=6, max_turns=10)
+        agent.reset("AI Engineer", planned_questions=planned)
+        agent.memory.current_question = planned[0]
+        agent.memory.asked_question_ids.add("sys_01")
+
+        reply, _ = agent.respond("Không phải ý của tôi là NLP Natural Language Processing")
+        self.assertIn("nghe nhầm", reply.lower())
+        self.assertIsNotNone(agent.memory.current_question)
+        self.assertIn(agent.memory.current_question.topic, ("LLM", "RAG"))
+        self.assertNotIn("redis", reply.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
