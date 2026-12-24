@@ -57,6 +57,7 @@
     aiAudioPlayer: $("ai-audio-player"),
     langSelect: $("lang-select"),
     postCorrToggle: $("post-corr-toggle"),
+    handsfreeToggle: $("handsfree-toggle"),
     audioUploadLabel: $("audio-upload-label"),
     audioUploadInput: $("audio-upload-input"),
     sampleSelect: $("sample-select"),
@@ -621,7 +622,7 @@
         }
       };
 
-      // Live Web Audio API waveform
+      // Live Web Audio API waveform + Tự động ngắt khi ngừng nói 1.6s (VAD client-side chạy mọi trình duyệt)
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         state.audioCtx = new AudioCtx();
@@ -629,6 +630,28 @@
         state.analyser = state.audioCtx.createAnalyser();
         state.analyser.fftSize = 1024;
         source.connect(state.analyser);
+
+        const vadBuf = new Float32Array(state.analyser.fftSize);
+        let hasSpoken = false;
+        let silenceStartMs = null;
+        if (els.handsfreeToggle && els.handsfreeToggle.checked) {
+          state.vadIntervalId = setInterval(() => {
+            if (!state.recording || !state.analyser) return;
+            state.analyser.getFloatTimeDomainData(vadBuf);
+            let sum = 0;
+            for (let i = 0; i < vadBuf.length; i++) sum += vadBuf[i] * vadBuf[i];
+            const rms = Math.sqrt(sum / vadBuf.length);
+            if (rms > 0.02) {
+              hasSpoken = true;
+              silenceStartMs = null;
+            } else if (hasSpoken) {
+              if (!silenceStartMs) silenceStartMs = Date.now();
+              else if (Date.now() - silenceStartMs >= 1600) {
+                stopRecording();
+              }
+            }
+          }, 120);
+        }
       }
 
       recorder.start();
@@ -655,6 +678,10 @@
   function stopRecording() {
     if (!state.recording || !state.mediaRecorder) return;
     state.recording = false;
+    if (state.vadIntervalId) {
+      clearInterval(state.vadIntervalId);
+      state.vadIntervalId = null;
+    }
     if (state.timerId) {
       clearInterval(state.timerId);
       state.timerId = null;
@@ -665,12 +692,144 @@
     state.mediaRecorder.stop();
   }
 
-  async function handleTextSubmit(ev) {
-    ev.preventDefault();
-    const text = els.textInput.value.trim();
+  // ===== Live Hands-Free ASR (Hiện từng chữ · Ngừng 1.8s tự gửi · AI nói xong tự mở mic) =====
+  const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  let liveRecognition = null;
+  let liveFinalTranscript = "";
+  let liveInterimTranscript = "";
+  let liveSilenceTimer = null;
+  let liveActive = false;
+
+  function isHandsFreeMode() {
+    return Boolean(els.handsfreeToggle && els.handsfreeToggle.checked && SpeechRecognitionAPI);
+  }
+
+  function clearLiveSilenceTimer() {
+    if (liveSilenceTimer) {
+      clearTimeout(liveSilenceTimer);
+      liveSilenceTimer = null;
+    }
+  }
+
+  function stopLiveRecognition(shouldSend = false) {
+    clearLiveSilenceTimer();
+    liveActive = false;
+    state.recording = false;
+    if (state.timerId) {
+      clearInterval(state.timerId);
+      state.timerId = null;
+    }
+    els.recordBtn.classList.remove("is-recording");
+    els.recordBtn.setAttribute("aria-pressed", "false");
+    els.recStateLabel.classList.remove("is-recording");
+
+    const rec = liveRecognition;
+    liveRecognition = null;
+    if (rec) {
+      try {
+        rec.onresult = null;
+        rec.onend = null;
+        rec.onerror = null;
+        rec.stop();
+      } catch {}
+    }
+
+    const fullText = `${liveFinalTranscript} ${liveInterimTranscript}`.replace(/\s+/g, " ").trim();
+    liveFinalTranscript = "";
+    liveInterimTranscript = "";
+
+    if (shouldSend && fullText && state.sessionId && !state.busy) {
+      els.textInput.value = fullText;
+      sendTextAnswer(fullText);
+    } else {
+      syncControls();
+    }
+  }
+
+  function startLiveRecognition() {
+    if (!state.active || state.busy || liveActive || !SpeechRecognitionAPI) return;
+    showConsoleAlert("");
+    liveFinalTranscript = "";
+    liveInterimTranscript = "";
+    els.textInput.value = "";
+
+    const rec = new SpeechRecognitionAPI();
+    liveRecognition = rec;
+    const langVal = els.langSelect ? els.langSelect.value : "vi";
+    rec.lang = langVal === "en" ? "en-US" : "vi-VN";
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    rec.onstart = () => {
+      liveActive = true;
+      state.recording = true;
+      state.recStartMs = Date.now();
+      els.recordBtn.classList.add("is-recording");
+      els.recordBtn.setAttribute("aria-pressed", "true");
+      els.recStateLabel.textContent = "Đang nghe trực tiếp… (ngừng nói 1.8s sẽ tự động gửi)";
+      els.recStateLabel.classList.add("is-recording");
+      els.recTimer.textContent = "00:00";
+      state.timerId = setInterval(() => {
+        els.recTimer.textContent = formatDuration(Date.now() - state.recStartMs);
+      }, 250);
+      syncControls();
+    };
+
+    rec.onresult = (event) => {
+      let finalChunk = "";
+      let interimChunk = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalChunk += transcript + " ";
+        } else {
+          interimChunk += transcript;
+        }
+      }
+      if (finalChunk) liveFinalTranscript += finalChunk;
+      liveInterimTranscript = interimChunk;
+
+      const liveText = `${liveFinalTranscript}${liveInterimTranscript}`.replace(/\s+/g, " ").trim();
+      els.textInput.value = liveText;
+      els.recStateLabel.textContent = liveText
+        ? `Đang nghe: "${liveText.slice(-80)}"`
+        : "Đang nghe trực tiếp…";
+
+      // Reset đồng hồ im lặng: sau 1.8s ngừng nói sẽ tự động ngắt và gửi ngay!
+      clearLiveSilenceTimer();
+      if (liveText.length > 0) {
+        liveSilenceTimer = setTimeout(() => {
+          if (liveActive) stopLiveRecognition(true);
+        }, 1800);
+      }
+    };
+
+    rec.onerror = (event) => {
+      if (event.error === "no-speech") return;
+      showConsoleAlert(`Lỗi Live ASR (${event.error}). Bạn có thể tắt 'Live rảnh tay' để dùng Whisper Local.`, true);
+      stopLiveRecognition(false);
+    };
+
+    rec.onend = () => {
+      if (liveActive) {
+        const hasText = `${liveFinalTranscript} ${liveInterimTranscript}`.trim().length > 0;
+        stopLiveRecognition(hasText);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (err) {
+      showConsoleAlert(`Không mở được Live Mic: ${err.message}`, true);
+      stopLiveRecognition(false);
+    }
+  }
+
+  async function sendTextAnswer(text) {
     if (!text || !state.sessionId) return;
     showConsoleAlert("");
-    setBusy(true, "Đang gửi câu trả lời văn bản…");
+    setBusy(true, "AI Interviewer đang suy nghĩ…");
 
     try {
       const res = await fetch(`/api/session/${encodeURIComponent(state.sessionId)}/text`, {
@@ -679,7 +838,7 @@
         body: JSON.stringify({ text }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Lỗi gửi văn bản.");
+      if (!res.ok) throw new Error(data.detail || "Lỗi gửi câu trả lời.");
       els.textInput.value = "";
       applyTurnResponse(data);
     } catch (err) {
@@ -687,6 +846,13 @@
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleTextSubmit(ev) {
+    ev.preventDefault();
+    const text = els.textInput.value.trim();
+    if (!text || !state.sessionId) return;
+    await sendTextAnswer(text);
   }
 
   async function handleSampleRun() {
@@ -852,9 +1018,29 @@
     els.toggleSetupBtn.setAttribute("aria-expanded", String(!nextHidden));
   });
 
+  // Khi AI nói xong -> tự động mở mic ở chế độ Live rảnh tay (hỗ trợ cả SpeechRecognition lẫn Whisper VAD)
+  els.aiAudioPlayer.addEventListener("ended", () => {
+    const wantsHandsFree = Boolean(els.handsfreeToggle && els.handsfreeToggle.checked);
+    if (wantsHandsFree && state.active && !state.busy && !state.recording && !liveActive) {
+      setTimeout(() => {
+        if (wantsHandsFree && state.active && !state.busy && !state.recording && !liveActive) {
+          if (isHandsFreeMode()) startLiveRecognition();
+          else startRecording();
+        }
+      }, 350);
+    }
+  });
+
   els.recordBtn.addEventListener("click", () => {
-    if (state.recording) stopRecording();
-    else startRecording();
+    if (liveActive) {
+      stopLiveRecognition(true);
+    } else if (state.recording) {
+      stopRecording();
+    } else if (isHandsFreeMode()) {
+      startLiveRecognition();
+    } else {
+      startRecording();
+    }
   });
 
   els.sampleSelect.addEventListener("change", syncControls);

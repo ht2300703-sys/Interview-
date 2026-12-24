@@ -26,6 +26,8 @@ Output: Hệ thống dùng FastAPI với Python và Docker để chạy backend.
 # (regex_pattern, replacement, required_context_term_or_None)
 # Các từ ngắn dễ trùng tiếng Việt thường chỉ thay khi thuật ngữ đích xuất hiện trong context_keywords
 _PHONETIC_IT_RULES: list[tuple[str, str, str | None]] = [
+    (r"\bbnlp\b", "về NLP", None),
+    (r"\btươi\s+tâm\s+đích\b", "tôi tâm đắc", None),
     (r"\b(?:tuv|tù v|gpu v)\s*ram\b", "GPU VRAM", "vram"),
     (r"\b(?:gờ\s*pê\s*u|gi\s*pi\s*iu)\b", "GPU", "gpu"),
     (r"\bvi\s*ram\b", "VRAM", "vram"),

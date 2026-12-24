@@ -3,7 +3,7 @@ import os
 from typing import Any
 import gradio as gr
 
-from src.agents.analyzer import analyze_cv_jd
+from src.agents.analyzer import analyze_cv_jd, build_session_greeting
 from src.agents.evaluator import evaluate_interview
 from src.agents.interviewer import InterviewerAgent, OllamaConnectionError
 from src.audio.post_correction import correct_asr_text_detailed
@@ -105,11 +105,8 @@ def start_interview(
             f"{q_list_md}"
         )
 
-        greeting = (
-            f"Chào bạn, hôm nay mình sẽ phỏng vấn vị trí {role_clean}. "
-            "Mình đã xem qua hồ sơ của bạn. Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân "
-            "và một dự án kỹ thuật bạn tâm đắc nhất nhé."
-        )
+        greeting = build_session_greeting(role_clean, analysis)
+        new_agent.adaptive_questioning = bool(analysis.cv_highlights()) or new_agent.adaptive_questioning
         new_agent.add_assistant_message(greeting)
 
         tts_path = None

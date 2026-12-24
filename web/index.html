@@ -94,7 +94,7 @@
             </div>
             <div class="field file-field">
               <label for="cv-file">CV ứng viên (PDF — tùy chọn)</label>
-              <input id="cv-file" name="cv_file" type="file" accept=".pdf,application/pdf">
+              <input id="cv-file" name="cv_file" type="file" accept=".pdf,.txt,.md,.docx,application/pdf,text/plain,text/markdown">
             </div>
           </div>
           <div class="field">
@@ -190,8 +190,13 @@
             </select>
 
             <label class="toggle-label" for="post-corr-toggle">
-              <input id="post-corr-toggle" name="use_post_correction" type="checkbox" checked>
+              <input id="post-corr-toggle" name="use_post_correction" type="checkbox">
               <span>Post-Correction IT</span>
+            </label>
+
+            <label class="toggle-label" for="handsfree-toggle" title="Hiện từng chữ ngay khi nói, ngừng nói 1.8s tự gửi, AI nói xong tự mở mic">
+              <input id="handsfree-toggle" name="handsfree_live" type="checkbox" checked>
+              <span>Live rảnh tay (Tự ngắt &amp; Tự mở mic)</span>
             </label>
           </div>
 
@@ -329,6 +334,6 @@
     </div>
   </dialog>
 
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=20261224" defer></script>
 </body>
 </html>

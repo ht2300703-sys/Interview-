@@ -25,19 +25,23 @@ from src.rag.retriever import QuestionItem, extract_tech_keywords
 ANALYZER_SYSTEM = """Bạn là CV-JD Analyzer Agent trong hệ thống phỏng vấn kỹ thuật IT.
 Nhiệm vụ: Đọc CV ứng viên và JD (Job Description), sau đó trả về DUY NHẤT một đối tượng JSON hợp lệ theo đúng cấu trúc sau:
 {
-  "candidate_summary": "Tóm tắt ngắn gọn 1-2 câu về ứng viên",
-  "projects": ["Tên dự án thực tế hoặc đồ án nổi bật trong CV (để rỗng [] nếu CV không có dự án)"],
+  "candidate_summary": "Tóm tắt ngắn gọn 2 câu về ứng viên",
+  "projects": ["Tên dự án thực tế hoặc đồ án nổi bật trong CV (rỗng [] nếu không có)"],
+  "experiences": ["Vị trí / công ty / kinh nghiệm làm việc hoặc thực tập trong CV (rỗng [] nếu không có)"],
+  "awards_competitions": ["Giải thưởng, cuộc thi, hackathon, Olympic, Kaggle trong CV (rỗng [] nếu không có)"],
   "skills_matched": ["kỹ năng 1", "kỹ năng 2"],
   "skill_gaps": ["lỗ hổng cần hỏi sâu 1", "lỗ hổng 2"],
   "tech_keywords": ["RAG", "LLM", "Python", "Docker"],
   "search_query": "Chuỗi từ khóa tiếng Việt và tiếng Anh để truy xuất câu hỏi phỏng vấn phù hợp nhất"
 }
-KHÔNG giải thích thêm ngoài JSON."""
+KHÔNG giải thích thêm."""
 
 
 class _CVJDAnalysisSchema(BaseModel):
     candidate_summary: str = ""
     projects: list[str] = Field(default_factory=list)
+    experiences: list[str] = Field(default_factory=list)
+    awards_competitions: list[str] = Field(default_factory=list)
     skills_matched: list[str] = Field(default_factory=list)
     skill_gaps: list[str] = Field(default_factory=list)
     tech_keywords: list[str] = Field(default_factory=list)
@@ -48,6 +52,8 @@ class _CVJDAnalysisSchema(BaseModel):
 class CVJDAnalysis:
     candidate_summary: str = ""
     projects: list[str] = field(default_factory=list)
+    experiences: list[str] = field(default_factory=list)
+    awards_competitions: list[str] = field(default_factory=list)
     skills_matched: list[str] = field(default_factory=list)
     skill_gaps: list[str] = field(default_factory=list)
     tech_keywords: list[str] = field(default_factory=list)
@@ -55,25 +61,143 @@ class CVJDAnalysis:
     used_fallback: bool = False
     error_detail: str = ""
 
+    def cv_highlights(self) -> list[tuple[str, str]]:
+        """Trả về danh sách (loại, tên) các điểm nhấn trong CV để Interviewer hỏi xoáy trực tiếp."""
+        items: list[tuple[str, str]] = []
+        for p in self.projects:
+            items.append(("dự án", p))
+        for e in self.experiences:
+            items.append(("kinh nghiệm làm việc", e))
+        for a in self.awards_competitions:
+            items.append(("giải thưởng/cuộc thi", a))
+        return items
+
+
+def _extract_cv_highlights_fallback(cv_text: str) -> tuple[list[str], list[str], list[str]]:
+    """Trích nhanh dự án, kinh nghiệm và giải thưởng/cuộc thi từ CV khi LLM fallback hoặc bỏ sót."""
+    if not (cv_text or "").strip():
+        return [], [], []
+    projects: list[str] = []
+    experiences: list[str] = []
+    awards: list[str] = []
+
+    section = ""
+    for raw_line in cv_text.splitlines():
+        clean = raw_line.strip(" -•*\t#:")
+        if not clean:
+            continue
+        low = clean.lower()
+        # Nhận diện tiêu đề mục trong CV (tiếng Việt & tiếng Anh, tối đa 4 từ và không chứa năm/số thứ hạng)
+        word_cnt = len(clean.split())
+        if len(clean) <= 36 and word_cnt <= 4 and not re.search(r"\d", clean):
+            if re.search(r"\b(projects?|dự án|đồ án)\b", low) and not re.search(r"\b(giải|award|hackathon|experience|kinh nghiệm)\b", low):
+                section = "projects"
+                continue
+            if re.search(r"\b(work\s+experience|experience|kinh nghiệm|employment|internship)\b", low):
+                section = "experiences"
+                continue
+            if re.search(r"\b(awards?|honors?|achievements?|competitions?|giải thưởng|cuộc thi|thành tích)\b", low):
+                section = "awards"
+                continue
+            if re.search(r"\b(education|học vấn|skills?|kỹ năng|certificates?|chứng chỉ|contact|liên hệ)\b", low):
+                section = ""
+                continue
+
+        if not (8 <= len(clean) <= 130):
+            continue
+
+        if section == "awards" or re.search(
+            r"\b(hackathon|kaggle|icpc|olympic|olympiad|giải nhất|giải nhì|giải ba|top\s*\d+|runner[\s-]?up|winner|champion|award|cuộc thi|competition)\b",
+            low,
+        ):
+            if clean not in awards and len(awards) < 3:
+                awards.append(clean)
+        elif section == "experiences" or re.search(
+            r"\b(intern\s+at|engineer\s+at|developer\s+at|thực tập tại|làm việc tại|công ty|corp|inc\.|ltd\.|jsc)\b",
+            low,
+        ):
+            if clean not in experiences and len(experiences) < 3:
+                experiences.append(clean)
+        elif section == "projects" or re.search(
+            r"\b(project|dự án|đồ án|hệ thống|ứng dụng|chatbot|platform|pipeline|website|app)\b",
+            low,
+        ):
+            if clean not in projects and len(projects) < 3:
+                projects.append(clean)
+
+    return projects, experiences, awards
+
 
 def _extract_cv_projects_fallback(cv_text: str) -> list[str]:
-    """Trích nhanh dòng tiêu đề dự án trong CV khi LLM không chạy hoặc bỏ sót."""
-    if not (cv_text or "").strip():
-        return []
-    found: list[str] = []
-    for line in cv_text.splitlines():
-        clean = line.strip(" -•*\t")
-        if 8 <= len(clean) <= 120 and re.search(r"\b(project|dự án|đồ án|hệ thống|ứng dụng|chatbot|platform|pipeline)\b", clean, flags=re.IGNORECASE):
-            if clean not in found:
-                found.append(clean)
-        if len(found) >= 3:
-            break
-    return found
+    return _extract_cv_highlights_fallback(cv_text)[0]
+
+
+def build_session_greeting(role_clean: str, analysis: CVJDAnalysis, resolved_level: str = "auto") -> str:
+    """Tạo lời mở đầu theo lộ trình phỏng vấn; nếu CV có dự án/kinh nghiệm/giải thưởng thì hỏi thẳng vào đó."""
+    highlights = analysis.cv_highlights()
+    if highlights:
+        top_kind, top_val = highlights[0]
+        summary_refs = ", ".join(f"{k} {v}" for k, v in highlights[:2])
+        if top_kind == "dự án":
+            direct_ask = (
+                f"Bạn hãy đi thẳng vào kiến trúc tổng thể, phần bạn trực tiếp làm "
+                f"và bài toán kỹ thuật khó nhất bạn đã xử lý trong dự án {top_val} nhé."
+            )
+        elif top_kind == "kinh nghiệm làm việc":
+            direct_ask = (
+                f"Bạn hãy đi thẳng vào vai trò kỹ thuật cụ thể, hệ thống bạn trực tiếp phụ trách "
+                f"và thách thức lớn nhất bạn gặp phải ở {top_val} nhé."
+            )
+        else:
+            direct_ask = (
+                f"Bạn hãy chia sẻ thẳng về bài toán, giải pháp kỹ thuật bạn đã xây dựng "
+                f"và vai trò cụ thể của bạn trong {top_val} nhé."
+            )
+        return (
+            f"Chào bạn, mình sẽ phụ trách buổi phỏng vấn vị trí {role_clean} hôm nay. "
+            "Buổi trao đổi gồm 4 phần gọn: đào sâu hồ sơ thực tế trong CV, tình huống làm việc nhóm, định hướng công việc và giải đáp câu hỏi từ bạn. "
+            f"Mình đã đọc CV của bạn và thấy nổi bật có {summary_refs}. {direct_ask}"
+        )
+
+    intro_ask = (
+        "Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân và dự án thực tế bạn tâm đắc nhất nhé."
+        if resolved_level != "intern_fresher"
+        else "Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân, lý do chọn chuyên ngành và mảng kiến thức bạn tự tin nhất nhé."
+    )
+    return (
+        f"Chào bạn, mình sẽ phụ trách buổi phỏng vấn vị trí {role_clean} hôm nay. "
+        "Buổi trao đổi gồm 4 phần gọn: làm quen và kiểm tra nền tảng kỹ thuật, tình huống làm việc nhóm, định hướng công việc và giải đáp câu hỏi từ bạn. "
+        f"{intro_ask}"
+    )
+
+
+def _format_entry(item) -> str:
+    """Chuyển dict hoặc string từ JSON LLM thành chuỗi mô tả tự nhiên (tránh in nguyên dict Python)."""
+    if isinstance(item, dict):
+        title = str(item.get("name") or item.get("title") or item.get("position") or item.get("role") or "").strip()
+        org = str(item.get("company") or item.get("organization") or item.get("issuer") or "").strip()
+        dur = str(item.get("duration") or item.get("period") or item.get("year") or "").strip()
+        parts: list[str] = []
+        if title and org:
+            parts.append(f"{title} tại {org}")
+        elif title or org:
+            parts.append(title or org)
+        if dur:
+            parts.append(f"({dur})")
+        if parts:
+            return " ".join(parts).strip()
+        vals = [str(v).strip() for v in item.values() if str(v).strip()]
+        return " - ".join(vals)
+    return str(item).strip()
 
 
 def _ensure_str_list(val) -> list[str]:
     if isinstance(val, list):
-        return [str(x).strip() for x in val if str(x).strip()]
+        out = [_format_entry(x) for x in val]
+        return [s for s in out if s]
+    if isinstance(val, dict):
+        formatted = _format_entry(val)
+        return [formatted] if formatted else []
     if isinstance(val, str) and val.strip():
         return [part.strip() for part in val.split(",") if part.strip()]
     return []
@@ -149,6 +273,8 @@ def analyze_cv_jd(
         schema = _CVJDAnalysisSchema(
             candidate_summary=str(data.get("candidate_summary", "")).strip(),
             projects=_ensure_str_list(data.get("projects"))[:4],
+            experiences=_ensure_str_list(data.get("experiences"))[:3],
+            awards_competitions=_ensure_str_list(data.get("awards_competitions"))[:3],
             skills_matched=_ensure_str_list(data.get("skills_matched")),
             skill_gaps=_ensure_str_list(data.get("skill_gaps")),
             tech_keywords=_ensure_str_list(data.get("tech_keywords")),
@@ -158,10 +284,12 @@ def analyze_cv_jd(
             f"{cv_text}\n{jd_text}\n{fallback_role}",
             extra_keywords=schema.tech_keywords,
         )
-        projects = schema.projects or _extract_cv_projects_fallback(cv_text)
+        fb_projects, fb_exps, fb_awards = _extract_cv_highlights_fallback(cv_text)
         return CVJDAnalysis(
             candidate_summary=schema.candidate_summary or f"Phỏng vấn vị trí {fallback_role}",
-            projects=projects,
+            projects=schema.projects or fb_projects,
+            experiences=schema.experiences or fb_exps,
+            awards_competitions=schema.awards_competitions or fb_awards,
             skills_matched=schema.skills_matched,
             skill_gaps=schema.skill_gaps,
             tech_keywords=merged_keywords or ["AI Engineer", "RAG", "LLM", "Python"],
@@ -169,9 +297,12 @@ def analyze_cv_jd(
             used_fallback=False,
         )
     except Exception as exc:
+        fb_projects, fb_exps, fb_awards = _extract_cv_highlights_fallback(cv_text)
         return CVJDAnalysis(
             candidate_summary=f"Phỏng vấn vị trí {fallback_role}",
-            projects=_extract_cv_projects_fallback(cv_text),
+            projects=fb_projects,
+            experiences=fb_exps,
+            awards_competitions=fb_awards,
             skills_matched=[],
             skill_gaps=[fallback_role],
             tech_keywords=base_keywords or ["AI Engineer", "RAG", "LLM", "Python", "Docker", "Redis"],

@@ -33,7 +33,7 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 # Tính năng nâng cao (mặc định tắt để giữ độ trễ thấp trên CPU/model 3B; bật khi dùng GPU/7B+)
 ENABLE_ADAPTIVE_QUESTIONING = _env_bool("ENABLE_ADAPTIVE_QUESTIONING", False)
-ENABLE_DYNAMIC_CV_PLANNER = _env_bool("ENABLE_DYNAMIC_CV_PLANNER", False)
+ENABLE_DYNAMIC_CV_PLANNER = _env_bool("ENABLE_DYNAMIC_CV_PLANNER", True)
 DYNAMIC_CV_QUESTION_COUNT = max(1, min(8, int(os.getenv("DYNAMIC_CV_QUESTION_COUNT", "6"))))
 
 # Question Planner Provider: "bank" (mặc định offline) | "ollama" | "gemini" | "openai_compat"

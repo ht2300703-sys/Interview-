@@ -12,7 +12,8 @@ DEFAULT_QUESTION_BANK = os.path.join(BASE_DIR, "data", "question_bank.json")
 EMBEDDING_MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 KNOWN_TECH_TERMS = [
-    "AI Engineer", "Machine Learning", "Deep Learning", "Prompt Engineering", "Context Engineering",
+    "AI Engineer", "Machine Learning", "Deep Learning", "Natural Language Processing",
+    "Prompt Engineering", "Context Engineering",
     "Hybrid Search", "Cross-Encoder", "Bi-Encoder", "Self-Attention", "Fine-tuning", "KV Cache",
     "Agent Memory", "Multi-Agent", "Code-Switching", "System Design", "Microservices",
     "FlashAttention", "PagedAttention", "Speculative Decoding", "GraphRAG", "Chain-of-Thought",

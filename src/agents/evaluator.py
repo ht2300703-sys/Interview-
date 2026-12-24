@@ -207,7 +207,7 @@ def _build_turn_analysis(
     transcript_lines: list[str] = []
     reviews: list[QuestionReview] = []
     severe_flags: list[str] = []
-    compact_mode = len(memory.turns) > 8
+    compact_mode = len(memory.turns) >= 5
 
     for idx, t in enumerate(memory.turns, 1):
         norm_ans = _apply_phonetic_it_map(t.answer_corrected or "", memory.role_topic)
@@ -248,7 +248,7 @@ def _build_turn_analysis(
             else (f"\n- Lưu ý: {turn_flags[0][0]}" if turn_flags else "")
         )
         ref_line = f"\n- Ý còn thiếu theo tiêu chí: {'; '.join(missing_pts[:2])}" if missing_pts else ""
-        prompt_ans = (norm_ans[:300] + "...") if (compact_mode and len(norm_ans) > 300) else norm_ans
+        prompt_ans = (norm_ans[:380] + "...") if (compact_mode and len(norm_ans) > 380) else norm_ans
         # Chỉ gửi tên chủ đề thay vì câu hỏi dài của Interviewer để tránh 3B gán ý câu hỏi thành câu trả lời ứng viên
         transcript_lines.append(
             f"Lượt {idx} [Chủ đề: {topic_label}]:{ref_line}\n"
@@ -352,7 +352,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
                     {"role": "user", "content": user_prompt},
                 ],
                 "stream": False,
-                "options": {"temperature": temperature, "num_predict": 650},
+                "options": {"temperature": temperature, "num_predict": 480},
             },
             timeout=120,
         )

@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from src.agents.analyzer import analyze_cv_jd, generate_dynamic_questions
+from src.agents.analyzer import analyze_cv_jd, build_session_greeting, generate_dynamic_questions
 from src.agents.evaluator import evaluate_interview_structured, format_evaluation_markdown
 from src.agents.interviewer import InterviewerAgent, OllamaConnectionError
 from src.agents.memory import infer_candidate_level, normalize_candidate_level
@@ -33,7 +33,7 @@ from src.config import (
     WHISPER_DEVICE,
     WHISPER_MODEL,
 )
-from src.rag.document_loader import PDFExtractionError, extract_text_from_pdf
+from src.rag.document_loader import PDFExtractionError, extract_text_from_cv, extract_text_from_pdf
 from src.rag.retriever import HybridQuestionRetriever, get_role_allowed_topics, is_role_in_bank
 
 DEFAULT_ROLE = "AI Engineer (RAG, LLM, Python, Docker, Redis)"
@@ -167,18 +167,19 @@ async def start_session(
 
     cv_text = ""
     if cv_file is not None and cv_file.filename:
-        tmp_pdf = os.path.join(TMP_AUDIO_DIR, f"cv_{uuid.uuid4().hex[:8]}.pdf")
+        ext = os.path.splitext(cv_file.filename)[1].lower() or ".pdf"
+        tmp_cv = os.path.join(TMP_AUDIO_DIR, f"cv_{uuid.uuid4().hex[:8]}{ext}")
         try:
             raw_bytes = await cv_file.read()
-            with open(tmp_pdf, "wb") as f:
+            with open(tmp_cv, "wb") as f:
                 f.write(raw_bytes)
-            cv_text = extract_text_from_pdf(tmp_pdf)
+            cv_text = extract_text_from_cv(tmp_cv, filename=cv_file.filename)
         except PDFExtractionError as exc:
-            raise HTTPException(status_code=400, detail=f"Lỗi đọc CV PDF: {exc}") from exc
+            raise HTTPException(status_code=400, detail=f"Lỗi đọc CV: {exc}") from exc
         finally:
-            if os.path.exists(tmp_pdf):
+            if os.path.exists(tmp_cv):
                 try:
-                    os.remove(tmp_pdf)
+                    os.remove(tmp_cv)
                 except OSError:
                     pass
 
@@ -210,11 +211,15 @@ async def start_session(
     )
     planned_qs = dynamic_qs + bank_qs
 
+    has_cv_highlights = bool(analysis.cv_highlights())
+    # Khi ứng viên đã up CV có dự án/kinh nghiệm/giải thưởng -> tự bật adaptive questioning để hỏi thẳng vào CV
+    effective_adaptive = True if (has_cv_highlights and adaptive_questioning is None) else adaptive_questioning
+
     mode_norm = (interview_mode or "standard").strip().lower()
     agent_kwargs: dict[str, Any] = {
         "role_topic": role_clean,
         "retriever": retriever if in_bank else None,
-        "adaptive_questioning": adaptive_questioning,
+        "adaptive_questioning": effective_adaptive,
         "candidate_level": resolved_level,
     }
     if mode_norm == "quick":
@@ -230,22 +235,7 @@ async def start_session(
         candidate_level=resolved_level,
     )
 
-    has_cv_projects = bool(getattr(analysis, "projects", None))
-    proj_hint = (
-        f" Mình thấy trong CV bạn có làm {analysis.projects[0]}."
-        if has_cv_projects
-        else ""
-    )
-    intro_ask = (
-        "Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân và dự án thực tế bạn tâm đắc nhất nhé."
-        if (has_cv_projects or resolved_level != "intern_fresher")
-        else "Trước tiên, bạn hãy giới thiệu ngắn gọn về bản thân, lý do chọn chuyên ngành và mảng kiến thức bạn tự tin nhất nhé."
-    )
-    greeting = (
-        f"Chào bạn, mình sẽ phụ trách buổi phỏng vấn vị trí {role_clean} hôm nay.{proj_hint} "
-        "Buổi trao đổi gồm 4 phần gọn: làm quen và kiểm tra nền tảng kỹ thuật, tình huống làm việc nhóm, định hướng công việc và cuối cùng là phần giải đáp câu hỏi từ bạn. "
-        f"{intro_ask}"
-    )
+    greeting = build_session_greeting(role_clean, analysis, resolved_level)
     agent.add_assistant_message(greeting)
     _sessions[sid] = agent
 
@@ -280,6 +270,9 @@ async def start_session(
         "question_bank_size": len(retriever.items),
         "analysis": {
             "candidate_summary": analysis.candidate_summary,
+            "projects": analysis.projects,
+            "experiences": analysis.experiences,
+            "awards_competitions": analysis.awards_competitions,
             "skills_matched": analysis.skills_matched,
             "skill_gaps": analysis.skill_gaps,
             "tech_keywords": analysis.tech_keywords,
@@ -390,6 +383,7 @@ def _run_audio_pipeline(
             "phase": agent.memory.phase,
             "ladder_depth": agent.memory.ladder_depth,
             "covered_topics": list(agent.memory.covered_topics),
+            "checklist": agent.memory.checklist_summary(),
             "topic_scorecard": agent.memory.topic_scorecard_summary(),
             "running_avg_score": agent.memory.running_avg_score(),
             "candidate_tier": agent.memory.candidate_tier(),
@@ -507,6 +501,7 @@ def text_turn(session_id: str, req: TextTurnRequest) -> dict[str, Any]:
             "phase": agent.memory.phase,
             "ladder_depth": agent.memory.ladder_depth,
             "covered_topics": list(agent.memory.covered_topics),
+            "checklist": agent.memory.checklist_summary(),
             "topic_scorecard": agent.memory.topic_scorecard_summary(),
             "running_avg_score": agent.memory.running_avg_score(),
             "candidate_tier": agent.memory.candidate_tier(),

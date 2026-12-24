@@ -225,6 +225,25 @@ def transcribe_audio(
 
     initial_prompt = DEFAULT_INITIAL_PROMPT if prompt_hint is None else (prompt_hint or None)
     clean_hotwords = hotwords.strip() if isinstance(hotwords, str) and hotwords.strip() else None
+    # Ghép thuật ngữ từ hotwords vào initial_prompt giúp Whisper large-v3-turbo bám thuật ngữ IT tốt hơn hẳn
+    if initial_prompt is not None and clean_hotwords:
+        extra_terms = [t for t in clean_hotwords.split() if t.lower() not in initial_prompt.lower()][:15]
+        if extra_terms:
+            initial_prompt = f"{initial_prompt} Thuật ngữ: {', '.join(extra_terms)}."
+
+    # Chuẩn hóa âm lượng (Peak Normalization + Resample 16kHz mono nếu đọc được bằng soundfile) giúp mic nhỏ không bị nhận sai
+    transcribe_input: str | np.ndarray = audio_path
+    try:
+        audio_arr, sr = sf.read(audio_path, dtype="float32", always_2d=False)
+        if audio_arr.ndim > 1:
+            audio_arr = audio_arr.mean(axis=1)
+        peak = float(np.max(np.abs(audio_arr))) if audio_arr.size > 0 else 0.0
+        if 1e-4 <= peak < 0.7:
+            audio_arr = np.clip(audio_arr * (0.85 / peak), -1.0, 1.0)
+        if sr == 16000 and audio_arr.size > 0:
+            transcribe_input = audio_arr
+    except Exception:
+        transcribe_input = audio_path
 
     try:
         model = _get_model(model_name=model_name, local_files_only=local_files_only)
@@ -243,14 +262,15 @@ def transcribe_audio(
 
     try:
         segments, info = model.transcribe(
-            audio_path,
+            transcribe_input,
             language=language,
             beam_size=5,
             best_of=1,
             temperature=0.0,
             condition_on_previous_text=False,
+            no_speech_threshold=0.55,
             vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 150},
+            vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 200},
             hotwords=clean_hotwords,
             initial_prompt=initial_prompt,
         )
