@@ -1,0 +1,35 @@
+{
+  "timestamp": "2026-12-24T22:27:36",
+  "rag": {
+    "question_bank_size": 125,
+    "topics_total": 16,
+    "topics_with_relevance_labels": [
+      "AI Agent",
+      "LLM",
+      "Machine Learning",
+      "Prompt Engineering",
+      "Python & Backend",
+      "RAG",
+      "Speech & Audio"
+    ],
+    "distinct_relevant_ids": 34,
+    "eval_queries": 15,
+    "top_k": 5,
+    "dense_available": false,
+    "cold_load_sec": 0.0,
+    "modes": {
+      "bm25": {
+        "mode": "bm25",
+        "recall_at_k": 0.9833,
+        "mrr_at_k": 0.9667,
+        "warm_query_ms": 0.44
+      },
+      "sparse_rerank": {
+        "mode": "sparse_rerank",
+        "recall_at_k": 0.9833,
+        "mrr_at_k": 0.9667,
+        "warm_query_ms": 0.44
+      }
+    }
+  }
+}

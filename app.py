@@ -1,6 +1,7 @@
 import glob
 import os
 from typing import Any
+os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
 import gradio as gr
 
 from src.agents.analyzer import analyze_cv_jd, build_session_greeting
@@ -24,6 +25,7 @@ LANG_MAP = {
 }
 
 AUDIO_STATUS_MESSAGES = {
+    "model_error": "Không nạp được Whisper cục bộ. Kiểm tra model hoặc nhập văn bản.",
     "empty_file": "⚠️ File ghi âm trống hoặc không tồn tại. Hãy ghi âm lại và bấm **Stop** trước khi gửi.",
     "too_short": "⚠️ Đoạn ghi âm quá ngắn (< 0.25s). Hãy nói đầy đủ câu trả lời rồi bấm **Stop**.",
     "silent": "⚠️ Không phát hiện giọng nói (audio im lặng hoặc chỉ có nhiễu nền). Hãy kiểm tra micro và nói rõ hơn.",
@@ -94,7 +96,7 @@ def start_interview(
         rag_mode = (
             "BM25 + Multilingual Dense (CPU) + RRF + Lightweight Lexical Reranker"
             if retriever.dense_available
-            else "BM25-only (offline fallback)"
+            else "BM25 + xếp lại (thiếu Dense)"
         )
         analysis_md = (
             f"### Kết quả CV-JD Analyzer Agent{fallback_banner}\n"
@@ -161,6 +163,8 @@ def process_voice_turn(
     role_clean = (role_topic or "").strip() or DEFAULT_ROLE
     agent = agent_state if isinstance(agent_state, InterviewerAgent) else InterviewerAgent(role_topic=role_clean)
 
+    if agent.memory.interview_completed:
+        return history, None, None, "Phiên đã kết thúc. Hãy chấm điểm hoặc tạo phiên mới.", agent
     if not audio_path:
         return (
             history,
@@ -265,6 +269,8 @@ def process_text_turn(
     role_clean = (role_topic or "").strip() or DEFAULT_ROLE
     agent = agent_state if isinstance(agent_state, InterviewerAgent) else InterviewerAgent(role_topic=role_clean)
 
+    if agent.memory.interview_completed:
+        return history, None, "", "Phiên đã kết thúc. Hãy chấm điểm hoặc tạo phiên mới.", agent
     cleaned = (text_answer or "").strip()
     if not cleaned:
         return history, None, "", "⚠️ Hãy nhập nội dung câu trả lời trước khi gửi.", agent
@@ -325,8 +331,8 @@ def finish_and_evaluate(agent_state: InterviewerAgent | None) -> str:
         return f"❌ Lỗi chấm điểm: `{type(e).__name__}: {e}`"
 
 
-with gr.Blocks(title="CS311 Voice Multi-Agent Technical Interviewer (100% Local)") as demo:
-    gr.Markdown("# Voice-Enabled Multi-Agent Technical Interviewer (100% Local — CS311 UIT)")
+with gr.Blocks(title="CS311 Voice Multi-Agent Technical Interviewer (CS311 local)") as demo:
+    gr.Markdown("# Voice-Enabled Multi-Agent Technical Interviewer (CS311 UIT)")
 
     agent_state = gr.State(value=lambda: InterviewerAgent(role_topic=DEFAULT_ROLE))
     keywords_state = gr.State(value=DEFAULT_ROLE)
@@ -354,7 +360,7 @@ with gr.Blocks(title="CS311 Voice Multi-Agent Technical Interviewer (100% Local)
             reset_btn = gr.Button("Phiên mới / Reset", variant="secondary", scale=1)
         analysis_box = gr.Markdown("")
 
-    gr.Markdown("### 2. Phỏng vấn bằng Giọng nói (Faster-Whisper + Ollama + Piper TTS)")
+    gr.Markdown("### 2. Phỏng vấn bằng Giọng nói (Faster-Whisper + Ollama + TTS cục bộ)")
     with gr.Row():
         lang_radio = gr.Radio(
             choices=list(LANG_MAP.keys()),

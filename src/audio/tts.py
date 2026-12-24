@@ -1,5 +1,3 @@
-import asyncio
-import concurrent.futures
 import glob
 import os
 import re
@@ -12,8 +10,6 @@ import uuid
 import wave
 
 from src.config import (
-    EDGE_TTS_RATE,
-    EDGE_TTS_VOICE,
     PIPER_VOICE_PATH,
     TMP_AUDIO_DIR,
     TTS_ENGINE,
@@ -129,8 +125,8 @@ def _find_piper_bin() -> str:
     raise FileNotFoundError("Không tìm thấy lệnh 'piper'. Hãy cài piper-tts trong .venv.")
 
 
-def _clean_text_for_edge(text: str) -> str:
-    """Làm sạch ký tự markdown cho Edge Neural TTS, giữ nguyên thuật ngữ tiếng Anh/IT."""
+def _clean_text_for_voice(text: str) -> str:
+    """Làm sạch ký tự markdown cho giọng đọc, giữ nguyên thuật ngữ tiếng Anh/IT."""
     cleaned = re.sub(r"[*_`#>(){}\[\]|]+", " ", text or "")
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
@@ -143,9 +139,10 @@ def _normalize_text_for_tts(text: str) -> str:
     return text
 
 
-def _cleanup_old_tts_files(keep: int = 20) -> None:
+def _cleanup_old_tts_files(keep: int = 20, prefix: str = "tts_") -> None:
     files = sorted(
-        glob.glob(os.path.join(TMP_AUDIO_DIR, "tts_*.wav")) + glob.glob(os.path.join(TMP_AUDIO_DIR, "tts_*.mp3")),
+        glob.glob(os.path.join(TMP_AUDIO_DIR, f"{prefix}*.wav"))
+        + glob.glob(os.path.join(TMP_AUDIO_DIR, f"{prefix}*.mp3")),
         key=os.path.getmtime,
     )
     for old_f in files[:-keep]:
@@ -179,44 +176,6 @@ def _synthesize_vieneu(text: str, output_path: str, mode: str, voice_name: str =
         return False
 
 
-def _synthesize_edge_tts(text: str, output_path: str, voice: str, rate: str, retries: int = 1) -> bool:
-    """Tổng hợp giọng nói bằng Microsoft Edge Neural TTS (chạy an toàn trong cả ngữ cảnh sync và async)."""
-    try:
-        import edge_tts
-    except Exception:
-        return False
-
-    async def _run() -> None:
-        communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-        await communicate.save(output_path)
-
-    for attempt in range(retries + 1):
-        try:
-            try:
-                asyncio.get_running_loop()
-                in_running_loop = True
-            except RuntimeError:
-                in_running_loop = False
-
-            if in_running_loop:
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(asyncio.run, _run()).result(timeout=25)
-            else:
-                asyncio.run(_run())
-
-            if os.path.exists(output_path) and os.path.getsize(output_path) > 256:
-                return True
-        except Exception:
-            if os.path.exists(output_path):
-                try:
-                    os.remove(output_path)
-                except OSError:
-                    pass
-            if attempt < retries:
-                time.sleep(0.4)
-    return False
-
-
 def _synthesize_in_process(text: str, voice_path: str, output_path: str) -> bool:
     try:
         from piper.voice import PiperVoice
@@ -239,34 +198,33 @@ def text_to_speech(
     text: str,
     voice_path: str = PIPER_VOICE_PATH,
     engine: str | None = None,
-    edge_voice: str | None = None,
-    edge_rate: str | None = None,
+    session_prefix: str = "",
 ) -> tuple[str, float]:
-    """Chuyển văn bản sang giọng nói: mặc định VieNeu-TTS 100% local, tự fallback về Piper offline."""
+    """Chuyển văn bản sang giọng nói: mặc định Piper. VieNeu có thể dùng Piper dự phòng."""
     t0 = time.perf_counter()
-    selected_engine = (engine or TTS_ENGINE or "vieneu").strip().lower()
+    selected_engine = (engine or TTS_ENGINE or "piper").strip().lower()
 
-    clean_text = _clean_text_for_edge(text)
+    if selected_engine not in {"piper", "vieneu"}:
+        raise ValueError("Chỉ hỗ trợ TTS cục bộ.")
+    clean_text = _clean_text_for_voice(text)
     if not clean_text or not re.search(r"\w", clean_text):
         raise ValueError("Nội dung văn bản rỗng, không thể chuyển sang giọng nói.")
 
-    if selected_engine == "vieneu":
-        wav_path = os.path.join(TMP_AUDIO_DIR, f"tts_{uuid.uuid4().hex[:8]}.wav")
-        if _synthesize_vieneu(clean_text, wav_path, mode=VIENEU_MODE, voice_name=VIENEU_VOICE):
-            _cleanup_old_tts_files(keep=20)
-            return wav_path, round(time.perf_counter() - t0, 2)
+    safe_prefix = re.sub(r"[^A-Za-z0-9_-]", "", session_prefix or "")[:16]
+    file_prefix = f"tts_{safe_prefix}_" if safe_prefix else "tts_"
 
-    if selected_engine == "edge":
-        mp3_path = os.path.join(TMP_AUDIO_DIR, f"tts_{uuid.uuid4().hex[:8]}.mp3")
-        if _synthesize_edge_tts(
-            clean_text,
-            mp3_path,
-            voice=(edge_voice or EDGE_TTS_VOICE),
-            rate=(edge_rate or EDGE_TTS_RATE),
-        ):
-            _cleanup_old_tts_files(keep=20)
-            return mp3_path, round(time.perf_counter() - t0, 2)
-        print("[TTS] Edge TTS thất bại, chuyển fallback sang Piper.", file=sys.stderr)
+    def _cleanup() -> None:
+        if safe_prefix:
+            _cleanup_old_tts_files(keep=12, prefix=file_prefix)
+            _cleanup_old_tts_files(keep=80, prefix="tts_")
+        else:
+            _cleanup_old_tts_files(keep=20, prefix="tts_")
+
+    if selected_engine == "vieneu":
+        wav_path = os.path.join(TMP_AUDIO_DIR, f"{file_prefix}{uuid.uuid4().hex[:8]}.wav")
+        if _synthesize_vieneu(clean_text, wav_path, mode=VIENEU_MODE, voice_name=VIENEU_VOICE):
+            _cleanup()
+            return wav_path, round(time.perf_counter() - t0, 2)
 
     if not os.path.exists(voice_path):
         raise FileNotFoundError(
@@ -275,7 +233,7 @@ def text_to_speech(
         )
 
     cleaned = _normalize_text_for_tts(text)
-    filename = f"tts_{uuid.uuid4().hex[:8]}.wav"
+    filename = f"{file_prefix}{uuid.uuid4().hex[:8]}.wav"
     output_path = os.path.join(TMP_AUDIO_DIR, filename)
 
     ok = _synthesize_in_process(cleaned, voice_path, output_path)
@@ -297,6 +255,6 @@ def text_to_speech(
             stderr=subprocess.PIPE,
         )
 
-    _cleanup_old_tts_files(keep=20)
+    _cleanup()
     latency = round(time.perf_counter() - t0, 2)
     return output_path, latency

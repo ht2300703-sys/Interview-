@@ -2,13 +2,15 @@
   const state = {
     sessionId: null,
     active: false,
+    completed: false,
+    micPending: false,
     busy: false,
     turnCount: 0,
     contextKeywords: "",
     analysis: null,
     plannedQuestions: [],
     ragMode: "Hybrid RRF",
-    questionBankSize: 80,
+    questionBankSize: 0,
     memoryNotes: { strengths: [], gaps: [] },
     lastRubricMarkdown: "",
     // Recording handles
@@ -92,6 +94,26 @@
     confirmResetBtn: $("confirm-reset-btn"),
   };
 
+  const STORAGE_KEY = "cs311_session_id";
+
+  function getSavedSessionId() {
+    try {
+      return window.sessionStorage ? window.sessionStorage.getItem(STORAGE_KEY) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function setSavedSessionId(sid) {
+    try {
+      if (!window.sessionStorage) return;
+      if (sid) window.sessionStorage.setItem(STORAGE_KEY, sid);
+      else window.sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage quota or sandbox restrictions
+    }
+  }
+
   function escapeHtml(str) {
     return String(str ?? "")
       .replaceAll("&", "&amp;")
@@ -131,16 +153,17 @@
   }
 
   function syncControls() {
-    const canInteract = state.active && !state.busy;
-    els.recordBtn.disabled = !state.active || (state.busy && !state.recording);
+    const canInteract = state.active && !state.busy && !state.completed && !state.micPending;
+    els.recordBtn.disabled = !canInteract && !state.recording;
     els.textInput.disabled = !canInteract || state.recording;
     els.textSendBtn.disabled = !canInteract || state.recording;
     els.audioUploadInput.disabled = !canInteract || state.recording;
     els.audioUploadLabel.classList.toggle("is-disabled", !canInteract || state.recording);
     els.audioUploadLabel.setAttribute("aria-disabled", String(!canInteract || state.recording));
     els.runSampleBtn.disabled = !canInteract || state.recording || !els.sampleSelect.value;
-    els.evaluateBtn.disabled = !state.active || state.busy || state.turnCount === 0;
-    els.startBtn.disabled = state.busy || state.recording;
+    els.evaluateBtn.disabled = !state.active || state.busy || state.recording || state.micPending || state.turnCount === 0;
+    els.startBtn.disabled = state.busy || state.recording || state.micPending;
+    els.resetBtn.disabled = state.busy || state.micPending;
     els.turnPill.textContent = `${state.turnCount} lượt`;
   }
 
@@ -149,6 +172,8 @@
     if (statusText) {
       els.recStateLabel.textContent = statusText;
       els.recStateLabel.classList.remove("is-recording");
+    } else if (state.completed) {
+      els.recStateLabel.textContent = "Phiên đã kết thúc. Chọn Chấm điểm Rubric hoặc tạo phiên mới.";
     } else if (state.active && !state.recording) {
       els.recStateLabel.textContent = "Nhấn micro để trả lời (hoặc tải file / gõ bên dưới)";
       els.recStateLabel.classList.remove("is-recording");
@@ -292,13 +317,17 @@
     const raw = data.raw_asr || "";
     const corr = data.corrected_asr || "";
 
+    if (data.detected_language === "text") {
+      els.asrDiffBody.innerHTML = '<div class="asr-box"><span class="asr-box-label">Văn bản sau chuẩn hóa quy tắc · Không chạy Whisper</span>' + escapeHtml(corr) + '</div>';
+      return;
+    }
     if (raw === corr) {
       const guardHtml = data.corr_fallback
         ? `<p class="guard-note">Post-Correction guard (${escapeHtml(data.corr_reason)}): giữ bản an toàn không bị viết lại.</p>`
         : "";
       els.asrDiffBody.innerHTML = `
         <div class="asr-box">
-          <span class="asr-box-label">Bản nhận dạng (không cần chỉnh sửa thêm)</span>
+          <span class="asr-box-label">Bản nhận dạng (không thay đổi)</span>
           ${escapeHtml(corr)}
         </div>
         ${guardHtml}
@@ -416,7 +445,7 @@
       ? `<p class="guard-note">CV-JD Analyzer dùng chế độ dự phòng (${escapeHtml(a.error_detail)}).</p>`
       : "";
 
-    els.ragModeBadge.textContent = state.ragMode.includes("BM25-only") ? "BM25 fallback" : "Hybrid RRF";
+    els.ragModeBadge.textContent = state.ragMode.startsWith("BM25 + Multilingual") ? "Hybrid RRF" : state.ragMode;
     els.ragContextBody.innerHTML = `
       ${fallbackNote}
       <div>
@@ -433,7 +462,7 @@
       </div>
       ${memSection}
       <div>
-        <h3 class="rag-block-title">Top 5 câu hỏi từ RAG 2.0 (nạp ${state.plannedQuestions.length}/${state.questionBankSize})</h3>
+        <h3 class="rag-block-title">Kế hoạch hỏi (hiện tối đa 5 câu)</h3>
         <ol class="planned-q-list">${qsHtml}</ol>
       </div>
     `;
@@ -441,12 +470,14 @@
 
   function applyTurnResponse(data) {
     state.turnCount = data.turn_count;
+    state.completed = Boolean(data.interview_progress?.interview_completed);
     if (data.memory_notes) {
       state.memoryNotes = data.memory_notes;
     }
     appendMessage("user", data.corrected_asr);
     appendMessage("assistant", data.reply, data.audio_url);
     updateTopicStrip(data.current_question);
+    if (state.completed) els.topicStrip.hidden = true;
     renderAsrDiff(data);
     renderSpeechMetrics(data.speech_metrics);
     renderLatency(data.latency);
@@ -467,7 +498,7 @@
       const res = await fetch("/api/health");
       if (!res.ok) throw new Error("Health check failed");
       const data = await res.json();
-      state.questionBankSize = data.question_bank_size || 80;
+      state.questionBankSize = data.question_bank_size ?? "…";
       els.ragBankMeta.textContent = `Kho ${state.questionBankSize} câu hỏi RAG 2.0 (Whisper ${data.whisper_model}, ${data.whisper_device})`;
 
       if (data.ollama && data.ollama.online && data.ollama.model_ready) {
@@ -523,7 +554,9 @@
       }
 
       state.sessionId = data.session_id;
+      setSavedSessionId(data.session_id);
       state.active = true;
+      state.completed = false;
       state.turnCount = 0;
       state.analysis = data.analysis;
       state.plannedQuestions = data.planned_questions || [];
@@ -584,6 +617,7 @@
   }
 
   async function startRecording() {
+    if (!state.active || state.busy || state.recording || state.micPending || state.completed) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showConsoleAlert(
         "Trình duyệt không hỗ trợ hoặc đang chặn Micro (trên điện thoại LAN cần mở bằng HTTPS). Bạn có thể dùng Tải audio hoặc nhập văn bản dự phòng.",
@@ -594,6 +628,8 @@
 
     try {
       showConsoleAlert("");
+      state.micPending = true;
+      syncControls();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       state.mediaStream = stream;
       state.audioChunks = [];
@@ -671,7 +707,12 @@
       startWaveformLoop();
       syncControls();
     } catch (err) {
+      state.mediaStream?.getTracks().forEach(t => t.stop());
+      state.mediaStream = null;
       showConsoleAlert(`Không thể truy cập micro: ${err.message}. Hãy kiểm tra quyền micro hoặc nhập văn bản dự phòng.`, true);
+    } finally {
+      state.micPending = false;
+      syncControls();
     }
   }
 
@@ -690,140 +731,6 @@
     els.recordBtn.setAttribute("aria-pressed", "false");
     els.recordBtn.setAttribute("aria-label", "Bắt đầu ghi âm câu trả lời");
     state.mediaRecorder.stop();
-  }
-
-  // ===== Live Hands-Free ASR (Hiện từng chữ · Ngừng 1.8s tự gửi · AI nói xong tự mở mic) =====
-  const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-  let liveRecognition = null;
-  let liveFinalTranscript = "";
-  let liveInterimTranscript = "";
-  let liveSilenceTimer = null;
-  let liveActive = false;
-
-  function isHandsFreeMode() {
-    return Boolean(els.handsfreeToggle && els.handsfreeToggle.checked && SpeechRecognitionAPI);
-  }
-
-  function clearLiveSilenceTimer() {
-    if (liveSilenceTimer) {
-      clearTimeout(liveSilenceTimer);
-      liveSilenceTimer = null;
-    }
-  }
-
-  function stopLiveRecognition(shouldSend = false) {
-    clearLiveSilenceTimer();
-    liveActive = false;
-    state.recording = false;
-    if (state.timerId) {
-      clearInterval(state.timerId);
-      state.timerId = null;
-    }
-    els.recordBtn.classList.remove("is-recording");
-    els.recordBtn.setAttribute("aria-pressed", "false");
-    els.recStateLabel.classList.remove("is-recording");
-
-    const rec = liveRecognition;
-    liveRecognition = null;
-    if (rec) {
-      try {
-        rec.onresult = null;
-        rec.onend = null;
-        rec.onerror = null;
-        rec.stop();
-      } catch {}
-    }
-
-    const fullText = `${liveFinalTranscript} ${liveInterimTranscript}`.replace(/\s+/g, " ").trim();
-    liveFinalTranscript = "";
-    liveInterimTranscript = "";
-
-    if (shouldSend && fullText && state.sessionId && !state.busy) {
-      els.textInput.value = fullText;
-      sendTextAnswer(fullText);
-    } else {
-      syncControls();
-    }
-  }
-
-  function startLiveRecognition() {
-    if (!state.active || state.busy || liveActive || !SpeechRecognitionAPI) return;
-    showConsoleAlert("");
-    liveFinalTranscript = "";
-    liveInterimTranscript = "";
-    els.textInput.value = "";
-
-    const rec = new SpeechRecognitionAPI();
-    liveRecognition = rec;
-    const langVal = els.langSelect ? els.langSelect.value : "vi";
-    rec.lang = langVal === "en" ? "en-US" : "vi-VN";
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-
-    rec.onstart = () => {
-      liveActive = true;
-      state.recording = true;
-      state.recStartMs = Date.now();
-      els.recordBtn.classList.add("is-recording");
-      els.recordBtn.setAttribute("aria-pressed", "true");
-      els.recStateLabel.textContent = "Đang nghe trực tiếp… (ngừng nói 1.8s sẽ tự động gửi)";
-      els.recStateLabel.classList.add("is-recording");
-      els.recTimer.textContent = "00:00";
-      state.timerId = setInterval(() => {
-        els.recTimer.textContent = formatDuration(Date.now() - state.recStartMs);
-      }, 250);
-      syncControls();
-    };
-
-    rec.onresult = (event) => {
-      let finalChunk = "";
-      let interimChunk = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          finalChunk += transcript + " ";
-        } else {
-          interimChunk += transcript;
-        }
-      }
-      if (finalChunk) liveFinalTranscript += finalChunk;
-      liveInterimTranscript = interimChunk;
-
-      const liveText = `${liveFinalTranscript}${liveInterimTranscript}`.replace(/\s+/g, " ").trim();
-      els.textInput.value = liveText;
-      els.recStateLabel.textContent = liveText
-        ? `Đang nghe: "${liveText.slice(-80)}"`
-        : "Đang nghe trực tiếp…";
-
-      // Reset đồng hồ im lặng: sau 1.8s ngừng nói sẽ tự động ngắt và gửi ngay!
-      clearLiveSilenceTimer();
-      if (liveText.length > 0) {
-        liveSilenceTimer = setTimeout(() => {
-          if (liveActive) stopLiveRecognition(true);
-        }, 1800);
-      }
-    };
-
-    rec.onerror = (event) => {
-      if (event.error === "no-speech") return;
-      showConsoleAlert(`Lỗi Live ASR (${event.error}). Bạn có thể tắt 'Live rảnh tay' để dùng Whisper Local.`, true);
-      stopLiveRecognition(false);
-    };
-
-    rec.onend = () => {
-      if (liveActive) {
-        const hasText = `${liveFinalTranscript} ${liveInterimTranscript}`.trim().length > 0;
-        stopLiveRecognition(hasText);
-      }
-    };
-
-    try {
-      rec.start();
-    } catch (err) {
-      showConsoleAlert(`Không mở được Live Mic: ${err.message}`, true);
-      stopLiveRecognition(false);
-    }
   }
 
   async function sendTextAnswer(text) {
@@ -931,7 +838,7 @@
                 (r) =>
                   `<li><strong>Lượt ${escapeHtml(r.turn)} (${escapeHtml(r.topic)}):</strong> Đã nêu: ${escapeHtml(
                     r.covered
-                  )} — <em>Còn thiếu/rủi ro:</em> ${escapeHtml(r.missing)}</li>`
+                  )} — <em>Còn thiếu/rủi ro:</em> ${escapeHtml(r.missing)}<br><small>Đầu câu trả lời (tối đa 200 ký tự) · ${escapeHtml(r.answer_excerpt)}</small></li>`
               )
               .join("")}</ul>
           </div>`
@@ -975,7 +882,15 @@
   }
 
   async function performReset() {
-    if (state.recording) stopRecording();
+    if (state.recording) {
+      state.mediaRecorder.ondataavailable = null;
+      state.mediaRecorder.onstop = null;
+      stopRecording();
+      state.mediaStream?.getTracks().forEach(t => t.stop());
+      state.mediaStream = null;
+      state.audioChunks = [];
+      stopWaveform();
+    }
     if (state.sessionId) {
       fetch(`/api/session/${encodeURIComponent(state.sessionId)}/reset`, {
         method: "POST",
@@ -984,6 +899,12 @@
       }).catch(() => {});
     }
     state.active = false;
+    state.completed = false;
+    state.sessionId = null;
+    setSavedSessionId(null);
+    state.lastRubricMarkdown = "";
+    els.aiAudioPlayer.pause();
+    els.aiAudioPlayer.removeAttribute("src");
     state.turnCount = 0;
     state.analysis = null;
     state.plannedQuestions = [];
@@ -1018,29 +939,20 @@
     els.toggleSetupBtn.setAttribute("aria-expanded", String(!nextHidden));
   });
 
-  // Khi AI nói xong -> tự động mở mic ở chế độ Live rảnh tay (hỗ trợ cả SpeechRecognition lẫn Whisper VAD)
+  // Cả hai chế độ đều gửi audio tới Whisper.
   els.aiAudioPlayer.addEventListener("ended", () => {
-    const wantsHandsFree = Boolean(els.handsfreeToggle && els.handsfreeToggle.checked);
-    if (wantsHandsFree && state.active && !state.busy && !state.recording && !liveActive) {
-      setTimeout(() => {
-        if (wantsHandsFree && state.active && !state.busy && !state.recording && !liveActive) {
-          if (isHandsFreeMode()) startLiveRecognition();
-          else startRecording();
-        }
-      }, 350);
-    }
+    const sid = state.sessionId;
+    if (!els.handsfreeToggle.checked || !state.active || state.completed) return;
+    setTimeout(() => {
+      if (sid === state.sessionId && els.handsfreeToggle.checked && state.active &&
+          !state.completed && !state.busy && !state.recording && !els.rubricDialog.open &&
+          !els.resetDialog.open && !state.micPending) startRecording();
+    }, 350);
   });
 
   els.recordBtn.addEventListener("click", () => {
-    if (liveActive) {
-      stopLiveRecognition(true);
-    } else if (state.recording) {
-      stopRecording();
-    } else if (isHandsFreeMode()) {
-      startLiveRecognition();
-    } else {
-      startRecording();
-    }
+    if (state.recording) stopRecording();
+    else startRecording();
   });
 
   els.sampleSelect.addEventListener("change", syncControls);
@@ -1088,7 +1000,52 @@
     }
   });
 
+  async function restoreSessionIfAny() {
+    const savedSid = getSavedSessionId();
+    if (!savedSid) return;
+    try {
+      const res = await fetch(`/api/session/${encodeURIComponent(savedSid)}`);
+      if (!res.ok) {
+        setSavedSessionId(null);
+        return;
+      }
+      const data = await res.json();
+      if (!data || !data.session_id) return;
+      state.sessionId = data.session_id;
+      state.active = true;
+      state.completed = Boolean(data.interview_progress && data.interview_progress.interview_completed);
+      state.turnCount = data.turn_count || 0;
+      state.analysis = data.analysis || null;
+      state.plannedQuestions = data.planned_questions || [];
+      state.questionBankSize = data.question_bank_size || state.questionBankSize;
+      state.contextKeywords =
+        data.analysis && Array.isArray(data.analysis.tech_keywords)
+          ? data.analysis.tech_keywords.join(", ")
+          : "";
+      state.memoryNotes = data.memory_notes || { strengths: [], gaps: [] };
+      if (data.role_topic && els.roleInput) {
+        els.roleInput.value = data.role_topic;
+      }
+      els.transcriptList.innerHTML = "";
+      const hist = Array.isArray(data.history) ? data.history : [];
+      hist.forEach((m) => {
+        if (m.role === "user" || m.role === "assistant") {
+          appendMessage(m.role, m.content);
+        }
+      });
+      updateTopicStrip(data.current_question);
+      if (state.completed) els.topicStrip.hidden = true;
+      renderRagInspector();
+      els.setupPanel.hidden = true;
+      els.toggleSetupBtn.setAttribute("aria-expanded", "false");
+      syncControls();
+    } catch {
+      // Ignore transient errors on startup restore
+    }
+  }
+
   drawIdleWaveform();
   syncControls();
   checkHealth();
+  restoreSessionIfAny();
 })();

@@ -1,0 +1,5 @@
+SpeechRecognition true handsfree false post true ["/api/session/mock/voice","true"]
+SpeechRecognition false handsfree false post true ["/api/session/mock/voice","true"]
+SpeechRecognition true handsfree true post false ["/api/session/mock/voice","false"]
+SpeechRecognition true handsfree true post true ["/api/session/mock/voice","true"]
+SpeechRecognition false handsfree true post true ["/api/session/mock/voice","true"]

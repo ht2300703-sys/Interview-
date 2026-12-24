@@ -1,9 +1,14 @@
 import argparse
+import asyncio
 import glob
+import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
+import threading
+import time
 import uuid
 from dataclasses import asdict
 from typing import Any
@@ -18,7 +23,7 @@ from pydantic import BaseModel
 from src.agents.analyzer import analyze_cv_jd, build_session_greeting, generate_dynamic_questions
 from src.agents.evaluator import evaluate_interview_structured, format_evaluation_markdown
 from src.agents.interviewer import InterviewerAgent, OllamaConnectionError
-from src.agents.memory import infer_candidate_level, normalize_candidate_level
+from src.agents.memory import InterviewMemory, infer_candidate_level, normalize_candidate_level
 from src.audio.post_correction import _apply_phonetic_it_map, correct_asr_text_detailed
 from src.audio.stt import _count_fillers, transcribe_audio
 from src.audio.tts import text_to_speech
@@ -29,6 +34,7 @@ from src.config import (
     OLLAMA_BASE_URL,
     OLLAMA_MODEL,
     PLANNER_PROVIDER,
+    SESSION_DB_PATH,
     TMP_AUDIO_DIR,
     WHISPER_DEVICE,
     WHISPER_MODEL,
@@ -43,6 +49,96 @@ SAMPLE_AUDIO_DIR = os.path.join(BASE_DIR, "data", "test_audio")
 app = FastAPI(title="CS311 Voice Multi-Agent Technical Interviewer")
 retriever = HybridQuestionRetriever()
 _sessions: dict[str, InterviewerAgent] = {}
+_session_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _get_session_lock(session_id: str) -> threading.Lock:
+    with _locks_guard:
+        lock = _session_locks.get(session_id)
+        if lock is None:
+            lock = threading.Lock()
+            _session_locks[session_id] = lock
+        return lock
+
+
+def _init_session_db(db_path: str = SESSION_DB_PATH) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS sessions ("
+            "session_id TEXT PRIMARY KEY, "
+            "payload TEXT NOT NULL, "
+            "updated_at REAL NOT NULL)"
+        )
+
+
+def _save_session(session_id: str, agent: InterviewerAgent) -> None:
+    _sessions[session_id] = agent
+    payload = json.dumps(
+        {
+            "memory": agent.memory.to_dict(),
+            "adaptive_questioning": agent.adaptive_questioning,
+            "min_turns": agent.min_turns,
+            "max_turns": agent.max_turns,
+            "early_stop_turns": agent.early_stop_turns,
+            "in_bank": agent._retriever is not None,
+        },
+        ensure_ascii=False,
+    )
+    try:
+        _init_session_db(SESSION_DB_PATH)
+        with sqlite3.connect(SESSION_DB_PATH) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO sessions (session_id, payload, updated_at) VALUES (?, ?, ?)",
+                (session_id, payload, time.time()),
+            )
+    except sqlite3.Error:
+        pass
+
+
+def _load_session(session_id: str) -> InterviewerAgent | None:
+    agent = _sessions.get(session_id)
+    if agent is not None:
+        return agent
+    try:
+        if not os.path.exists(SESSION_DB_PATH):
+            return None
+        with sqlite3.connect(SESSION_DB_PATH) as conn:
+            row = conn.execute("SELECT payload FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        if not row:
+            return None
+        data = json.loads(row[0])
+        mem = InterviewMemory.from_dict(data["memory"])
+        agent = InterviewerAgent(
+            role_topic=mem.role_topic,
+            memory=mem,
+            retriever=retriever if data.get("in_bank", True) else None,
+            adaptive_questioning=bool(data.get("adaptive_questioning", False)),
+            min_turns=int(data.get("min_turns", 6)),
+            max_turns=int(data.get("max_turns", 10)),
+            early_stop_turns=int(data.get("early_stop_turns", 4)),
+            candidate_level=mem.candidate_level,
+        )
+        _sessions[session_id] = agent
+        return agent
+    except Exception:
+        return None
+
+
+def _delete_session(session_id: str) -> None:
+    _sessions.pop(session_id, None)
+    with _locks_guard:
+        _session_locks.pop(session_id, None)
+    try:
+        if os.path.exists(SESSION_DB_PATH):
+            with sqlite3.connect(SESSION_DB_PATH) as conn:
+                conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+    except sqlite3.Error:
+        pass
+
+
+_init_session_db()
 
 
 class TextTurnRequest(BaseModel):
@@ -60,11 +156,12 @@ class ResetRequest(BaseModel):
     role_topic: str = DEFAULT_ROLE
 
 
-def _get_or_create_session(session_id: str, role_topic: str = DEFAULT_ROLE) -> InterviewerAgent:
-    agent = _sessions.get(session_id)
+def _active_session(session_id: str) -> InterviewerAgent:
+    agent = _load_session(session_id)
     if agent is None:
-        agent = InterviewerAgent(role_topic=role_topic, retriever=retriever)
-        _sessions[session_id] = agent
+        raise HTTPException(status_code=404, detail="Phiên không tồn tại. Hãy bắt đầu phiên mới.")
+    if agent.memory.interview_completed:
+        raise HTTPException(status_code=409, detail="Phiên đã kết thúc. Hãy chọn Chấm điểm Rubric.")
     return agent
 
 
@@ -75,7 +172,7 @@ def _list_sample_audios() -> list[dict[str, str]]:
 
 def _check_ollama_status() -> dict[str, Any]:
     try:
-        r = requests.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=1.5)
+        r = requests.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=1.5, allow_redirects=False, proxies={"http": "", "https": "", "all": ""})
         if r.ok:
             models = [m.get("name", "") for m in r.json().get("models", [])]
             has_model = any(m == OLLAMA_MODEL or m.startswith(f"{OLLAMA_MODEL}:") for m in models)
@@ -99,7 +196,6 @@ def _serialize_question(q: Any) -> dict[str, Any] | None:
         "topic": q.topic,
         "difficulty": q.difficulty,
         "question": q.question,
-        "expected_points": q.expected_points,
         "keywords": q.keywords,
         "score": q.score,
     }
@@ -128,7 +224,8 @@ def health() -> dict[str, Any]:
         "whisper_model": WHISPER_MODEL,
         "whisper_device": WHISPER_DEVICE,
         "question_bank_size": len(retriever.items),
-        "dense_available": retriever.dense_available,
+        "dense_available": retriever.dense_available and retriever._doc_embeddings is not None,
+        "local_only": True,
         "features": {
             "adaptive_questioning": ENABLE_ADAPTIVE_QUESTIONING,
             "dynamic_cv_planner": ENABLE_DYNAMIC_CV_PLANNER,
@@ -150,40 +247,81 @@ def get_audio(filename: str):
     return FileResponse(full_path, media_type=media_type)
 
 
-@app.post("/api/session/start")
-async def start_session(
-    role_topic: str = Form(DEFAULT_ROLE),
-    jd_text: str = Form(""),
-    session_id: str = Form(""),
-    cv_file: UploadFile | None = File(None),
-    adaptive_questioning: bool | None = Form(None),
-    dynamic_cv_planner: bool | None = Form(None),
-    planner_provider: str | None = Form(None),
-    interview_mode: str = Form("standard"),
-    candidate_level: str = Form("auto"),
+def _serialize_analysis(analysis: Any) -> dict[str, Any] | None:
+    if analysis is None:
+        return None
+    return {
+        "candidate_summary": analysis.candidate_summary,
+        "projects": analysis.projects,
+        "experiences": analysis.experiences,
+        "awards_competitions": analysis.awards_competitions,
+        "skills_matched": analysis.skills_matched,
+        "skill_gaps": analysis.skill_gaps,
+        "tech_keywords": analysis.tech_keywords,
+        "search_query": analysis.search_query,
+        "used_fallback": analysis.used_fallback,
+        "error_detail": analysis.error_detail,
+    }
+
+
+def _build_interview_progress(agent: InterviewerAgent) -> dict[str, Any]:
+    return {
+        "turn_count": len(agent.memory.turns),
+        "min_turns": agent.min_turns,
+        "max_turns": agent.max_turns,
+        "phase": agent.memory.phase,
+        "ladder_depth": agent.memory.ladder_depth,
+        "covered_topics": list(agent.memory.covered_topics),
+        "checklist": agent.memory.checklist_summary(),
+        "topic_scorecard": agent.memory.topic_scorecard_summary(),
+        "running_avg_score": agent.memory.running_avg_score(),
+        "candidate_tier": agent.memory.candidate_tier(),
+        "interview_completed": agent.memory.interview_completed,
+        "completion_reason": agent.memory.completion_reason,
+    }
+
+
+@app.get("/api/session/{session_id}")
+def get_session(session_id: str) -> dict[str, Any]:
+    with _get_session_lock(session_id):
+        agent = _load_session(session_id)
+        if agent is None:
+            raise HTTPException(status_code=404, detail="Phiên không tồn tại.")
+        history = [
+            {"role": m.get("role", ""), "content": m.get("content", "")}
+            for m in agent.memory.history
+            if m.get("role") in ("user", "assistant")
+        ]
+        return {
+            "session_id": session_id,
+            "role_topic": agent.memory.role_topic,
+            "candidate_level": agent.memory.candidate_level,
+            "history": history,
+            "turn_count": len(agent.memory.turns),
+            "analysis": _serialize_analysis(agent.memory.analysis),
+            "planned_questions": [_serialize_question(q) for q in agent.memory.planned_questions],
+            "current_question": _serialize_question(agent.memory.current_question),
+            "interview_progress": _build_interview_progress(agent),
+            "memory_notes": {
+                "strengths": list(agent.memory.notes_strengths),
+                "gaps": list(agent.memory.notes_gaps),
+            },
+            "question_bank_size": len(retriever.items),
+        }
+
+
+def _start_session_sync(
+    sid: str,
+    role_clean: str,
+    cv_text: str,
+    jd_text: str,
+    adaptive_questioning: bool | None,
+    dynamic_cv_planner: bool | None,
+    planner_provider: str | None,
+    interview_mode: str,
+    candidate_level: str,
 ) -> dict[str, Any]:
-    role_clean = (role_topic or "").strip() or DEFAULT_ROLE
-    sid = (session_id or "").strip() or uuid.uuid4().hex[:12]
-
-    cv_text = ""
-    if cv_file is not None and cv_file.filename:
-        ext = os.path.splitext(cv_file.filename)[1].lower() or ".pdf"
-        tmp_cv = os.path.join(TMP_AUDIO_DIR, f"cv_{uuid.uuid4().hex[:8]}{ext}")
-        try:
-            raw_bytes = await cv_file.read()
-            with open(tmp_cv, "wb") as f:
-                f.write(raw_bytes)
-            cv_text = extract_text_from_cv(tmp_cv, filename=cv_file.filename)
-        except PDFExtractionError as exc:
-            raise HTTPException(status_code=400, detail=f"Lỗi đọc CV: {exc}") from exc
-        finally:
-            if os.path.exists(tmp_cv):
-                try:
-                    os.remove(tmp_cv)
-                except OSError:
-                    pass
-
-    analysis = analyze_cv_jd(cv_text, jd_text or "", fallback_role=role_clean)
+    analysis = analyze_cv_jd(cv_text, jd_text, fallback_role=role_clean)
     lvl_norm = normalize_candidate_level(candidate_level)
     resolved_level = lvl_norm
     if resolved_level == "auto":
@@ -202,7 +340,7 @@ async def start_session(
     dynamic_qs = generate_dynamic_questions(
         analysis,
         cv_text=cv_text,
-        jd_text=jd_text or "",
+        jd_text=jd_text,
         enabled=dynamic_cv_planner,
         provider=planner_provider,
         role_topic=role_clean,
@@ -212,7 +350,6 @@ async def start_session(
     planned_qs = dynamic_qs + bank_qs
 
     has_cv_highlights = bool(analysis.cv_highlights())
-    # Khi ứng viên đã up CV có dự án/kinh nghiệm/giải thưởng -> tự bật adaptive questioning để hỏi thẳng vào CV
     effective_adaptive = True if (has_cv_highlights and adaptive_questioning is None) else adaptive_questioning
 
     mode_norm = (interview_mode or "standard").strip().lower()
@@ -227,37 +364,37 @@ async def start_session(
         agent_kwargs["max_turns"] = 10
         agent_kwargs["early_stop_turns"] = 4
 
-    agent = InterviewerAgent(**agent_kwargs)
-    agent.reset(
-        role_topic=role_clean,
-        analysis=analysis,
-        planned_questions=planned_qs,
-        candidate_level=resolved_level,
-    )
-
-    greeting = build_session_greeting(role_clean, analysis, resolved_level)
-    agent.add_assistant_message(greeting)
-    _sessions[sid] = agent
+    with _get_session_lock(sid):
+        agent = InterviewerAgent(**agent_kwargs)
+        agent.reset(
+            role_topic=role_clean,
+            analysis=analysis,
+            planned_questions=planned_qs,
+            candidate_level=resolved_level,
+        )
+        greeting = build_session_greeting(role_clean, analysis, resolved_level)
+        agent.add_assistant_message(greeting)
+        _save_session(sid, agent)
 
     tts_path = None
     tts_warn = ""
     try:
-        tts_path, _ = text_to_speech(greeting)
+        tts_path, _ = text_to_speech(greeting, session_prefix=sid)
     except Exception as exc:
         tts_warn = str(exc)
 
-    active_provider = (planner_provider or PLANNER_PROVIDER or "bank").strip().lower()
+    active_provider = "ollama" if dynamic_qs else "bank"
     if dynamic_qs and not in_bank:
-        rag_mode = f"External/Dynamic Planner ({active_provider}) — {len(dynamic_qs)} câu theo CV/JD"
+        rag_mode = f"Planner cục bộ ({active_provider}) — {len(dynamic_qs)} câu theo CV/JD"
     elif dynamic_qs:
-        rag_mode = f"Hybrid Planner ({active_provider}: {len(dynamic_qs)} câu) + RAG Bank ({len(bank_qs)} câu)"
+        rag_mode = f"Planner {active_provider} ({len(dynamic_qs)} câu) + kho ({len(bank_qs)} câu)"
     elif not in_bank:
         rag_mode = "Free-form LLM (vị trí ngoài kho câu hỏi RAG)"
     else:
         rag_mode = (
             "BM25 + Multilingual Dense (CPU) + RRF + Lightweight Lexical Reranker"
             if retriever.dense_available
-            else "BM25-only (offline fallback)"
+            else "BM25 + xếp lại (thiếu Dense)"
         )
 
     return {
@@ -268,21 +405,59 @@ async def start_session(
         "tts_warning": tts_warn,
         "rag_mode": rag_mode,
         "question_bank_size": len(retriever.items),
-        "analysis": {
-            "candidate_summary": analysis.candidate_summary,
-            "projects": analysis.projects,
-            "experiences": analysis.experiences,
-            "awards_competitions": analysis.awards_competitions,
-            "skills_matched": analysis.skills_matched,
-            "skill_gaps": analysis.skill_gaps,
-            "tech_keywords": analysis.tech_keywords,
-            "search_query": analysis.search_query,
-            "used_fallback": analysis.used_fallback,
-            "error_detail": analysis.error_detail,
-        },
+        "analysis": _serialize_analysis(analysis),
         "planned_questions": [_serialize_question(q) for q in planned_qs],
         "current_question": _serialize_question(agent.memory.current_question),
     }
+
+
+@app.post("/api/session/start")
+async def start_session(
+    role_topic: str = Form(DEFAULT_ROLE),
+    jd_text: str = Form(""),
+    session_id: str = Form(""),
+    cv_file: UploadFile | None = File(None),
+    adaptive_questioning: bool | None = Form(None),
+    dynamic_cv_planner: bool | None = Form(None),
+    planner_provider: str | None = Form(None),
+    interview_mode: str = Form("standard"),
+    candidate_level: str = Form("auto"),
+) -> dict[str, Any]:
+    if planner_provider is not None and planner_provider.strip().lower() not in {"bank", "ollama"}:
+        raise HTTPException(status_code=400, detail="Bản CS311 chỉ dùng bank hoặc ollama.")
+    role_clean = (role_topic or "").strip() or DEFAULT_ROLE
+    sid = (session_id or "").strip() or uuid.uuid4().hex[:12]
+
+    cv_text = ""
+    if cv_file is not None and cv_file.filename:
+        ext = os.path.splitext(cv_file.filename)[1].lower() or ".pdf"
+        tmp_cv = os.path.join(TMP_AUDIO_DIR, f"cv_{uuid.uuid4().hex[:8]}{ext}")
+        try:
+            raw_bytes = await cv_file.read()
+            with open(tmp_cv, "wb") as f:
+                f.write(raw_bytes)
+            cv_text = await asyncio.to_thread(extract_text_from_cv, tmp_cv, cv_file.filename)
+        except PDFExtractionError as exc:
+            raise HTTPException(status_code=400, detail=f"Lỗi đọc CV: {exc}") from exc
+        finally:
+            if os.path.exists(tmp_cv):
+                try:
+                    os.remove(tmp_cv)
+                except OSError:
+                    pass
+
+    return await asyncio.to_thread(
+        _start_session_sync,
+        sid,
+        role_clean,
+        cv_text,
+        jd_text or "",
+        adaptive_questioning,
+        dynamic_cv_planner,
+        planner_provider,
+        interview_mode,
+        candidate_level,
+    )
 
 
 def _run_audio_pipeline(
@@ -291,6 +466,7 @@ def _run_audio_pipeline(
     language: str | None,
     use_post_correction: bool,
     context_keywords: str,
+    session_prefix: str = "",
 ) -> dict[str, Any]:
     lang_code = language if language in ("vi", "en") else None
     kw_str = (context_keywords or "").strip()
@@ -299,6 +475,8 @@ def _run_audio_pipeline(
     hotwords = kw_str.replace(",", " ") if kw_str else ""
 
     stt_res = transcribe_audio(audio_path, language=lang_code, hotwords=hotwords)
+    if stt_res.status == "model_error":
+        raise HTTPException(status_code=503, detail="Không nạp được Whisper cục bộ. Kiểm tra model hoặc dùng ô văn bản.")
     if stt_res.status != "ok" or not stt_res.text:
         status_msgs = {
             "empty_file": "File ghi âm trống hoặc không tồn tại. Hãy thử ghi âm lại.",
@@ -348,7 +526,7 @@ def _run_audio_pipeline(
     tts_latency = 0.0
     tts_warn = ""
     try:
-        tts_path, tts_latency = text_to_speech(reply_text)
+        tts_path, tts_latency = text_to_speech(reply_text, session_prefix=session_prefix)
     except Exception as exc:
         tts_warn = str(exc)
 
@@ -398,6 +576,22 @@ def _run_audio_pipeline(
     }
 
 
+def _voice_turn_sync(
+    session_id: str,
+    tmp_path: str,
+    language: str,
+    use_post_correction: bool,
+    context_keywords: str,
+) -> dict[str, Any]:
+    with _get_session_lock(session_id):
+        agent = _active_session(session_id)
+        result = _run_audio_pipeline(
+            agent, tmp_path, language, use_post_correction, context_keywords, session_prefix=session_id
+        )
+        _save_session(session_id, agent)
+        return result
+
+
 @app.post("/api/session/{session_id}/voice")
 async def voice_turn(
     session_id: str,
@@ -406,7 +600,7 @@ async def voice_turn(
     use_post_correction: bool = Form(True),
     context_keywords: str = Form(""),
 ) -> dict[str, Any]:
-    agent = _get_or_create_session(session_id)
+    _active_session(session_id)
     ext = os.path.splitext(audio.filename or "")[1].lower()
     if ext not in (".wav", ".webm", ".ogg", ".mp3", ".m4a", ".mp4", ".flac"):
         ext = ".webm"
@@ -415,7 +609,9 @@ async def voice_turn(
     with open(tmp_path, "wb") as f:
         f.write(raw_bytes)
     _cleanup_uploaded_audio(keep=25)
-    return _run_audio_pipeline(agent, tmp_path, language, use_post_correction, context_keywords)
+    return await asyncio.to_thread(
+        _voice_turn_sync, session_id, tmp_path, language, use_post_correction, context_keywords
+    )
 
 
 @app.post("/api/session/{session_id}/sample")
@@ -425,8 +621,13 @@ def sample_turn(session_id: str, req: SampleTurnRequest) -> dict[str, Any]:
     sample_path = os.path.join(SAMPLE_AUDIO_DIR, f"{req.sample_id}.wav")
     if not os.path.exists(sample_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy file audio mẫu.")
-    agent = _get_or_create_session(session_id)
-    return _run_audio_pipeline(agent, sample_path, req.language, req.use_post_correction, req.context_keywords)
+    with _get_session_lock(session_id):
+        agent = _active_session(session_id)
+        result = _run_audio_pipeline(
+            agent, sample_path, req.language, req.use_post_correction, req.context_keywords, session_prefix=session_id
+        )
+        _save_session(session_id, agent)
+        return result
 
 
 @app.post("/api/session/{session_id}/text")
@@ -434,39 +635,48 @@ def text_turn(session_id: str, req: TextTurnRequest) -> dict[str, Any]:
     cleaned = (req.text or "").strip()
     if not cleaned:
         raise HTTPException(status_code=422, detail="Vui lòng nhập nội dung câu trả lời.")
-    agent = _get_or_create_session(session_id)
-    last_q = _last_assistant_question(agent)
-    answered_q = agent.memory.current_question
-    answered_is_followup = agent.memory.current_followups > 0
+    with _get_session_lock(session_id):
+        agent = _active_session(session_id)
+        last_q = _last_assistant_question(agent)
+        answered_q = agent.memory.current_question
+        answered_is_followup = agent.memory.current_followups > 0
 
-    ctx_terms = agent.memory.role_topic
-    if agent.memory.analysis and agent.memory.analysis.tech_keywords:
-        ctx_terms += ", " + ", ".join(agent.memory.analysis.tech_keywords)
-    normalized = _apply_phonetic_it_map(cleaned, ctx_terms)
-    text_fillers = _count_fillers(cleaned)
+        ctx_terms = agent.memory.role_topic
+        if agent.memory.analysis and agent.memory.analysis.tech_keywords:
+            ctx_terms += ", " + ", ".join(agent.memory.analysis.tech_keywords)
+        normalized = _apply_phonetic_it_map(cleaned, ctx_terms)
+        text_fillers = _count_fillers(cleaned)
 
-    try:
-        reply_text, llm_latency = agent.respond(normalized)
-    except OllamaConnectionError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        try:
+            reply_text, llm_latency = agent.respond(normalized)
+        except OllamaConnectionError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    agent.record_turn(
-        question=last_q,
-        answer_raw=cleaned,
-        answer_corrected=normalized,
-        wpm=0.0,
-        filler_count=text_fillers,
-        duration_sec=0.0,
-        pause_ratio=0.0,
-        is_followup=answered_is_followup,
-        answered_question=answered_q,
-    )
+        agent.record_turn(
+            question=last_q,
+            answer_raw=cleaned,
+            answer_corrected=normalized,
+            wpm=0.0,
+            filler_count=text_fillers,
+            duration_sec=0.0,
+            pause_ratio=0.0,
+            is_followup=answered_is_followup,
+            answered_question=answered_q,
+        )
+        _save_session(session_id, agent)
+        turn_count = len(agent.memory.turns)
+        progress = _build_interview_progress(agent)
+        cur_q = _serialize_question(agent.memory.current_question)
+        notes = {
+            "strengths": list(agent.memory.notes_strengths),
+            "gaps": list(agent.memory.notes_gaps),
+        }
 
     tts_path = None
     tts_latency = 0.0
     tts_warn = ""
     try:
-        tts_path, tts_latency = text_to_speech(reply_text)
+        tts_path, tts_latency = text_to_speech(reply_text, session_prefix=session_id)
     except Exception as exc:
         tts_warn = str(exc)
 
@@ -493,38 +703,24 @@ def text_turn(session_id: str, req: TextTurnRequest) -> dict[str, Any]:
             "tts": tts_latency,
             "total": total_latency,
         },
-        "turn_count": len(agent.memory.turns),
-        "interview_progress": {
-            "turn_count": len(agent.memory.turns),
-            "min_turns": agent.min_turns,
-            "max_turns": agent.max_turns,
-            "phase": agent.memory.phase,
-            "ladder_depth": agent.memory.ladder_depth,
-            "covered_topics": list(agent.memory.covered_topics),
-            "checklist": agent.memory.checklist_summary(),
-            "topic_scorecard": agent.memory.topic_scorecard_summary(),
-            "running_avg_score": agent.memory.running_avg_score(),
-            "candidate_tier": agent.memory.candidate_tier(),
-            "interview_completed": agent.memory.interview_completed,
-            "completion_reason": agent.memory.completion_reason,
-        },
-        "current_question": _serialize_question(agent.memory.current_question),
-        "memory_notes": {
-            "strengths": list(agent.memory.notes_strengths),
-            "gaps": list(agent.memory.notes_gaps),
-        },
+        "turn_count": turn_count,
+        "interview_progress": progress,
+        "current_question": cur_q,
+        "memory_notes": notes,
     }
 
 
 @app.post("/api/session/{session_id}/evaluate")
 def evaluate_session(session_id: str) -> dict[str, Any]:
-    agent = _sessions.get(session_id)
-    if agent is None or not agent.memory.turns:
-        raise HTTPException(status_code=400, detail="Chưa có lượt trả lời nào để chấm điểm Rubric.")
-    res = evaluate_interview_structured(agent.memory, temperature=0.0)
-    md = format_evaluation_markdown(res, agent.memory.role_topic)
+    with _get_session_lock(session_id):
+        agent = _load_session(session_id)
+        if agent is None or not agent.memory.turns:
+            raise HTTPException(status_code=400, detail="Chưa có lượt trả lời nào để chấm điểm Rubric.")
+        res = evaluate_interview_structured(agent.memory, temperature=0.0)
+        role_topic = agent.memory.role_topic
+    md = format_evaluation_markdown(res, role_topic)
     return {
-        "role_topic": agent.memory.role_topic,
+        "role_topic": role_topic,
         "overall_score": res.overall_score,
         "criteria": [
             asdict(res.technical_accuracy),
@@ -552,7 +748,7 @@ def evaluate_session(session_id: str) -> dict[str, Any]:
 @app.post("/api/session/{session_id}/reset")
 def reset_session(session_id: str, req: ResetRequest) -> dict[str, Any]:
     role_clean = (req.role_topic or "").strip() or DEFAULT_ROLE
-    _sessions[session_id] = InterviewerAgent(role_topic=role_clean, retriever=retriever)
+    _delete_session(session_id)
     return {"status": "reset", "session_id": session_id, "role_topic": role_clean}
 
 

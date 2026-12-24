@@ -1,0 +1,44 @@
+[CẦN KIỂM TRA] Ollama / qwen2.5:3b — Kiểm tra ollama list và dịch vụ Ollama.
+[OK] Kho 125 câu
+[RAG] BM25 và xếp lại từ khóa. Chưa dùng Dense.
+[Audio] Whisper large-v3-turbo, TTS cấu hình piper
+[CẦN KIỂM TRA] Cặp tệp Piper — Cần tệp .onnx và .onnx.json cùng tên gốc.
+Muốn thử âm thanh thật từ TTS qua Whisper, chạy python check_demo.py --voice.
+Kiểm tra này chưa xác nhận hội thoại đầy đủ, micro, độ chính xác hay chất lượng chấm.
+Preflight exit 1
+test_benchmark_without_dense_labeled (test_demo.DemoTests.test_benchmark_without_dense_labeled) ... ok
+test_evidence_uses_real_answer_prefix (test_demo.DemoTests.test_evidence_uses_real_answer_prefix) ... ok
+test_freeform_continues_then_wraps (test_demo.DemoTests.test_freeform_continues_then_wraps) ... ok
+test_local_only (test_demo.DemoTests.test_local_only) ... ok
+test_mixed_voice_and_text (test_demo.DemoTests.test_mixed_voice_and_text) ... ok
+test_negation_and_true_violation (test_demo.DemoTests.test_negation_and_true_violation) ... ok
+test_schema_incomplete_invalid_and_nonfinite (test_demo.DemoTests.test_schema_incomplete_invalid_and_nonfinite) ... [Evaluator] Dùng ước lượng dự phòng (ValidationError).
+[Evaluator] Dùng ước lượng dự phòng (ValidationError).
+[Evaluator] Dùng ước lượng dự phòng (ValidationError).
+[Evaluator] Dùng ước lượng dự phòng (ValidationError).
+[Evaluator] Dùng ước lượng dự phòng (ValidationError).
+[Evaluator] Dùng ước lượng dự phòng (ValidationError).
+ok
+test_voice_api_through_evaluation_reset (test_demo.DemoTests.test_voice_api_through_evaluation_reset) ... ok
+test_analyzer_json_and_memory_deepcopy (test_offline_suite.TestOfflineUnitSuite.test_analyzer_json_and_memory_deepcopy) ... ok
+test_atomic_turn_on_ollama_error (test_offline_suite.TestOfflineUnitSuite.test_atomic_turn_on_ollama_error) ... ok
+test_checklist_progression_no_topic_stuck_and_early_stop (test_offline_suite.TestOfflineUnitSuite.test_checklist_progression_no_topic_stuck_and_early_stop) ... ok
+test_correction_intent_redirects_to_nlp_instead_of_redis (test_offline_suite.TestOfflineUnitSuite.test_correction_intent_redirects_to_nlp_instead_of_redis) ... ok
+test_evaluator_empty_and_wer_utils (test_offline_suite.TestOfflineUnitSuite.test_evaluator_empty_and_wer_utils) ... ok
+test_fastapi_web_studio_endpoints (test_offline_suite.TestOfflineUnitSuite.test_fastapi_web_studio_endpoints) ... [Evaluator] Dùng ước lượng dự phòng (ConnectionError).
+ok
+test_gradio6_message_extraction_and_handlers (test_offline_suite.TestOfflineUnitSuite.test_gradio6_message_extraction_and_handlers) ... ok
+test_greeting_history_and_turn_metadata_snapshot (test_offline_suite.TestOfflineUnitSuite.test_greeting_history_and_turn_metadata_snapshot) ... ok
+test_pdf_loader_edge_cases (test_offline_suite.TestOfflineUnitSuite.test_pdf_loader_edge_cases) ... invalid pdf header: b'not a'
+EOF marker not found
+ok
+test_post_correction_cleanup_and_fallback (test_offline_suite.TestOfflineUnitSuite.test_post_correction_cleanup_and_fallback) ... ok
+test_post_correction_phonetic_map_and_guards (test_offline_suite.TestOfflineUnitSuite.test_post_correction_phonetic_map_and_guards) ... ok
+test_question_bank_size_and_rag_modes (test_offline_suite.TestOfflineUnitSuite.test_question_bank_size_and_rag_modes) ... ok
+test_stt_edge_guards_empty_short_silent (test_offline_suite.TestOfflineUnitSuite.test_stt_edge_guards_empty_short_silent) ... ok
+test_tts_g2p_normalization_longest_first (test_offline_suite.TestOfflineUnitSuite.test_tts_g2p_normalization_longest_first) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 3.295s
+
+OK

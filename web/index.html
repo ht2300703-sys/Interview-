@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0e1114">
-  <title>CS311 Voice Interview Studio — 100% Local</title>
+  <title>CS311 Voice Interview Studio — Whisper cục bộ</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -67,7 +67,7 @@
       <section id="setup-panel" class="panel setup-panel" aria-label="Thiết lập vị trí, CV và JD">
         <div class="panel-header">
           <h2 class="panel-title">Thiết lập phiên phỏng vấn</h2>
-          <span id="rag-bank-meta" class="meta-text tabular-nums">Kho 80 câu hỏi RAG 2.0</span>
+          <span id="rag-bank-meta" class="meta-text tabular-nums">Đang đọc kho câu hỏi…</span>
         </div>
         <form id="start-form" class="setup-form" novalidate>
           <div class="form-row">
@@ -93,7 +93,7 @@
               </select>
             </div>
             <div class="field file-field">
-              <label for="cv-file">CV ứng viên (PDF — tùy chọn)</label>
+              <label for="cv-file">CV tùy chọn (PDF, DOCX, TXT, MD)</label>
               <input id="cv-file" name="cv_file" type="file" accept=".pdf,.txt,.md,.docx,application/pdf,text/plain,text/markdown">
             </div>
           </div>
@@ -190,13 +190,13 @@
             </select>
 
             <label class="toggle-label" for="post-corr-toggle">
-              <input id="post-corr-toggle" name="use_post_correction" type="checkbox">
+              <input id="post-corr-toggle" name="use_post_correction" type="checkbox" checked>
               <span>Post-Correction IT</span>
             </label>
 
-            <label class="toggle-label" for="handsfree-toggle" title="Hiện từng chữ ngay khi nói, ngừng nói 1.8s tự gửi, AI nói xong tự mở mic">
-              <input id="handsfree-toggle" name="handsfree_live" type="checkbox" checked>
-              <span>Live rảnh tay (Tự ngắt &amp; Tự mở mic)</span>
+            <label class="toggle-label" for="handsfree-toggle" title="Tự gửi âm thanh sau khoảng 1,6 giây im lặng và mở lại mic khi phát xong">
+              <input id="handsfree-toggle" name="handsfree_live" type="checkbox">
+              <span>Rảnh tay · Whisper (tự ngắt và mở lại mic)</span>
             </label>
           </div>
 

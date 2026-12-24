@@ -12,7 +12,7 @@ from src.agents.memory import InterviewMemory, TurnRecord
 from src.audio.post_correction import correct_asr_text_detailed
 from src.audio.stt import transcribe_audio, unload_whisper_model
 from src.audio.tts import text_to_speech
-from src.config import BASE_DIR, WHISPER_MODEL
+from src.config import BASE_DIR, WHISPER_MODEL, TTS_ENGINE
 from src.rag.retriever import HybridQuestionRetriever
 
 # 15 mẫu kiểm thử đa dạng (12 Việt-Anh Code-Switching + 3 tiếng Anh)
@@ -260,9 +260,21 @@ def benchmark_rag(top_k: int = 5) -> dict:
     cold_load_sec = round(time.perf_counter() - t_cold, 3)
 
     modes = ["bm25", "dense", "hybrid"] if dense_ok else ["bm25", "hybrid"]
-    comparison = {m: compute_rag_metrics(retriever, mode=m, top_k=top_k) for m in modes}
+    comparison = {}
+    for mode in modes:
+        result = compute_rag_metrics(retriever, mode=mode, top_k=top_k)
+        label = "sparse_rerank" if mode == "hybrid" and not dense_ok else mode
+        result["mode"] = label
+        comparison[label] = result
+    rel = set().union(*(q["relevant_ids"] for q in RAG_EVAL_QUERIES))
+    topics = {q.topic for q in retriever.items if q.id in rel}
+    if rel - {q.id for q in retriever.items}:
+        raise ValueError("Có nhãn truy vấn không thuộc kho câu hỏi.")
     return {
         "question_bank_size": len(retriever.items),
+        "topics_total": len({q.topic for q in retriever.items}),
+        "topics_with_relevance_labels": sorted(topics),
+        "distinct_relevant_ids": len(rel),
         "eval_queries": len(RAG_EVAL_QUERIES),
         "top_k": top_k,
         "dense_available": dense_ok,
@@ -283,7 +295,7 @@ def _load_audio_dataset(manifest_path: str | None, audio_dir: str) -> tuple[list
     for u in TEST_UTTERANCES:
         wav_out = os.path.join(audio_dir, f"{u['id']}.wav")
         if not os.path.exists(wav_out):
-            tmp_wav, _ = text_to_speech(u["reference"])
+            tmp_wav, _ = text_to_speech(u["reference"], engine="piper")
             os.replace(tmp_wav, wav_out)
         items.append({**u, "wav_path": wav_out})
     return items, f"Audio kiểm thử tổng hợp cục bộ bằng Piper TTS ({len(items)} mẫu; dùng --manifest để chạy audio người thật)."
@@ -309,7 +321,7 @@ def run_all_benchmarks(
             json.dump(summary, f, ensure_ascii=False, indent=2)
         return summary
 
-    audio_dir = os.path.join(BASE_DIR, "data", "test_audio")
+    audio_dir = os.path.join(output_dir, "synthetic_piper")
     dataset, audio_note = _load_audio_dataset(manifest_path, audio_dir)
     models_to_eval = asr_models or [WHISPER_MODEL]
 
@@ -333,6 +345,8 @@ def run_all_benchmarks(
                 hotwords=item["context"].replace(",", " "),
                 model_name=m_name,
             )
+            if stt.status != "ok":
+                raise RuntimeError(f"ASR {m_name} / {item['id']}: {stt.status}. Không tính điểm cho lượt lỗi.")
             corr = correct_asr_text_detailed(stt.text, context_keywords=item["context"])
             stt_lats.append(stt.latency_sec)
             corr_lats.append(corr.latency_sec)
@@ -376,7 +390,11 @@ def run_all_benchmarks(
     agent.reset("AI Engineer", planned_questions=qs)
     llm_latencies, tts_latencies = [], []
     for item in dataset[:3]:
+        old_question = agent.memory.current_question
         reply, l_lat = agent.respond(item["reference"])
+        agent.record_turn(old_question.question if old_question else "Giới thiệu",
+                          item["reference"], item["reference"], 0, 0, 0,
+                          answered_question=old_question)
         _, t_lat = text_to_speech(reply)
         llm_latencies.append(l_lat)
         tts_latencies.append(t_lat)
@@ -401,21 +419,23 @@ def run_all_benchmarks(
                 }
             )
         valid = [r for r in runs if not r["used_fallback"]]
-        scores = [r["overall"] for r in valid] or [0.0]
+        scores = [r["overall"] for r in valid]
         rubric_by_tier[tier_name] = {
             "runs": runs,
             "valid_json_rate": round(len(valid) / len(runs), 2),
-            "overall_mean": round(statistics.mean(scores), 2),
-            "overall_std": round(statistics.pstdev(scores), 3),
-            "overall_range": round(max(scores) - min(scores), 2),
+            "overall_mean": round(statistics.mean(scores), 2) if scores else None,
+            "overall_std": round(statistics.pstdev(scores), 3) if scores else None,
+            "overall_range": round(max(scores) - min(scores), 2) if scores else None,
         }
 
+    enough = all(t["overall_mean"] is not None for t in rubric_by_tier.values())
     monotonic_ok = (
         rubric_by_tier["strong"]["overall_mean"]
         > rubric_by_tier["average"]["overall_mean"]
         > rubric_by_tier["weak"]["overall_mean"]
-    )
-    hybrid_warm_sec = round(rag_summary["modes"]["hybrid"]["warm_query_ms"] / 1000.0, 4)
+    ) if enough else None
+    rank_mode = "hybrid" if rag_summary["dense_available"] else "sparse_rerank"
+    hybrid_warm_sec = round(rag_summary["modes"][rank_mode]["warm_query_ms"] / 1000.0, 4)
 
     summary = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -426,12 +446,13 @@ def run_all_benchmarks(
         "rag": rag_summary,
         "latency_sec": {
             "rag_cold_load": rag_summary["cold_load_sec"],
-            "rag_warm_query_ms": rag_summary["modes"]["hybrid"]["warm_query_ms"],
+            "rag_mode": rank_mode,
+            "rag_warm_query_ms": rag_summary["modes"][rank_mode]["warm_query_ms"],
             "stt_mean": round(statistics.mean(primary_stt_latencies), 2),
             "post_corr_mean": round(statistics.mean(primary_corr_latencies), 2),
             "llm_mean": round(statistics.mean(llm_latencies), 2),
             "tts_mean": round(statistics.mean(tts_latencies), 2),
-            "e2e_turn_mean": round(
+            "estimated_turn_mean": round(
                 statistics.mean(primary_stt_latencies)
                 + statistics.mean(primary_corr_latencies)
                 + statistics.mean(llm_latencies)
@@ -482,18 +503,18 @@ def run_all_benchmarks(
         "| :--- | :---: | :---: | :---: |",
         *rag_rows_md,
         "",
-        "## 3. Độ trễ từng khâu & End-to-End 1 lượt phỏng vấn",
+        "## 3. Độ trễ từng khâu và tổng ước tính (không đo trực tiếp đầu cuối)",
         "| Khâu xử lý | Độ trễ trung bình |",
         "| :--- | :---: |",
-        f"| RAG 2.0 Hybrid (Warm query trên CPU) | `{summary['latency_sec']['rag_warm_query_ms']} ms` |",
+        f"| RAG {rank_mode} (Warm query trên CPU) | `{summary['latency_sec']['rag_warm_query_ms']} ms` |",
         f"| STT (`{primary_model}`) | `{summary['latency_sec']['stt_mean']}s` |",
         f"| Context-Aware Post-Correction | `{summary['latency_sec']['post_corr_mean']}s` |",
         f"| Interviewer LLM (Ollama local) | `{summary['latency_sec']['llm_mean']}s` |",
-        f"| Piper TTS (Offline CPU in-process) | `{summary['latency_sec']['tts_mean']}s` |",
-        f"| **Tổng End-to-End 1 lượt phỏng vấn** | **`{summary['latency_sec']['e2e_turn_mean']}s`** |",
+        f"| TTS cấu hình {TTS_ENGINE} (có thể dự phòng Piper) | `{summary['latency_sec']['tts_mean']}s` |",
+        f"| **Tổng ước tính gồm một truy vấn RAG** | **`{summary['latency_sec']['estimated_turn_mean']}s`** |",
         "",
         f"## 4. Đánh giá Rubric 3 mức ứng viên (K={rubric_k}, temperature={rubric_temp})",
-        f"- **Phân tách đơn điệu (`Strong > Average > Weak`):** `{'ĐẠT' if monotonic_ok else 'CHƯA ĐẠT'}`",
+        f"- **Phân tách đơn điệu (`Strong > Average > Weak`):** `{'THIẾU DỮ LIỆU' if monotonic_ok is None else ('ĐẠT' if monotonic_ok else 'CHƯA ĐẠT')}`",
         "| Mức ứng viên | Điểm TB | Độ lệch chuẩn (Std) | JSON hợp lệ |",
         "| :--- | :---: | :---: | :---: |",
         *tier_rows_md,
@@ -507,7 +528,7 @@ def run_all_benchmarks(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output-dir", default=os.path.join(BASE_DIR, "benchmarks", "results"))
+    parser.add_argument("--output-dir", default=os.path.join(BASE_DIR, "benchmarks", "runs", datetime.now().strftime("%Y%m%d_%H%M%S")))
     parser.add_argument("--manifest", default=None, help="Đường dẫn manifest.json cho audio thu âm người thật")
     parser.add_argument("--asr-models", nargs="+", default=None, help="Danh sách model Whisper cần so sánh, vd: small large-v3-turbo")
     parser.add_argument("--rag-only", action="store_true", help="Chỉ chạy benchmark RAG 2.0 (không cần Ollama/Whisper)")

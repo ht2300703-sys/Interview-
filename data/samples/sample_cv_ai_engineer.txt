@@ -1,5 +1,5 @@
-NGUYỄN MINH HUY — AI ENGINEER INTERN (UIT - ĐHQG TP.HCM)
-Email: huy.uit@example.com | GitHub: github.com/huy-uit
+ỨNG VIÊN MẪU – AI ENGINEER
+Hồ sơ giả lập phục vụ demo CS311
 
 MỤC TIÊU NGHỀ NGHIỆP
 Sinh viên năm 3 ngành Khoa học Máy tính tại Trường ĐH Công nghệ Thông tin (UIT), định hướng phát triển các hệ thống AI Engineering 100% Local: RAG 2.0, Multi-Agent, và Voice AI.

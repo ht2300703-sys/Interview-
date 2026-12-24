@@ -10,13 +10,8 @@ from pydantic import BaseModel, Field
 from src.config import (
     DYNAMIC_CV_QUESTION_COUNT,
     ENABLE_DYNAMIC_CV_PLANNER,
-    GEMINI_API_KEY,
-    GEMINI_MODEL,
     OLLAMA_BASE_URL,
     OLLAMA_MODEL,
-    OPENAI_API_KEY,
-    OPENAI_BASE_URL,
-    OPENAI_PLANNER_MODEL,
     PLANNER_PROVIDER,
     TMP_AUDIO_DIR,
 )
@@ -255,6 +250,7 @@ def analyze_cv_jd(
     try:
         resp = requests.post(
             f"{OLLAMA_BASE_URL}/api/chat",
+            allow_redirects=False, proxies={"http": "", "https": "", "all": ""},
             json={
                 "model": OLLAMA_MODEL,
                 "format": "json",
@@ -337,19 +333,6 @@ class _DynamicQuestionItemSchema(BaseModel):
     keywords: list[str] = Field(default_factory=list)
 
 
-_PII_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_PII_PHONE_RE = re.compile(r"(?:\+84|0)(?:[\s.\-]?\d){8,10}\b")
-_PII_URL_RE = re.compile(r"https?://\S+|www\.\S+", flags=re.IGNORECASE)
-
-
-def redact_pii_for_external_api(text: str) -> str:
-    """Ẩn danh email, số điện thoại và link cá nhân trước khi gửi trích đoạn CV ra API ngoài."""
-    cleaned = _PII_EMAIL_RE.sub("[EMAIL]", text or "")
-    cleaned = _PII_PHONE_RE.sub("[PHONE]", cleaned)
-    cleaned = _PII_URL_RE.sub("[LINK]", cleaned)
-    return cleaned
-
-
 def _planner_cache_path(cache_key: str) -> str:
     cache_dir = os.path.join(TMP_AUDIO_DIR, "planner_cache")
     os.makedirs(cache_dir, exist_ok=True)
@@ -393,81 +376,10 @@ def _save_planner_cache(cache_key: str, items: list[QuestionItem]) -> None:
         pass
 
 
-_GEMINI_RESPONSE_SCHEMA = {
-    "type": "OBJECT",
-    "properties": {
-        "questions": {
-            "type": "ARRAY",
-            "items": {
-                "type": "OBJECT",
-                "properties": {
-                    "topic": {"type": "STRING"},
-                    "difficulty": {"type": "STRING", "enum": ["Junior", "Middle", "Senior"]},
-                    "question": {"type": "STRING"},
-                    "expected_points": {"type": "ARRAY", "items": {"type": "STRING"}},
-                    "keywords": {"type": "ARRAY", "items": {"type": "STRING"}},
-                },
-                "required": ["topic", "difficulty", "question", "expected_points", "keywords"],
-            },
-        }
-    },
-    "required": ["questions"],
-}
-
-
-def _call_gemini_planner(system_prompt: str, user_prompt: str) -> dict:
-    if not GEMINI_API_KEY:
-        raise RuntimeError("Thiếu GEMINI_API_KEY trong .env.")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
-    resp = requests.post(
-        url,
-        params={"key": GEMINI_API_KEY},
-        json={
-            "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-            "generationConfig": {
-                "temperature": 0.2,
-                "responseMimeType": "application/json",
-                "responseSchema": _GEMINI_RESPONSE_SCHEMA,
-            },
-        },
-        timeout=25,
-    )
-    resp.raise_for_status()
-    body = resp.json()
-    text = body["candidates"][0]["content"]["parts"][0]["text"]
-    return _parse_json_object(text)
-
-
-def _call_openai_compat_planner(system_prompt: str, user_prompt: str) -> dict:
-    if not OPENAI_API_KEY:
-        raise RuntimeError("Thiếu OPENAI_API_KEY trong .env.")
-    url = f"{OPENAI_BASE_URL}/chat/completions"
-    resp = requests.post(
-        url,
-        headers={
-            "Authorization": f"Bearer {OPENAI_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": OPENAI_PLANNER_MODEL,
-            "temperature": 0.2,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        },
-        timeout=25,
-    )
-    resp.raise_for_status()
-    content = resp.json()["choices"][0]["message"]["content"]
-    return _parse_json_object(content)
-
-
 def _call_ollama_planner(system_prompt: str, user_prompt: str) -> dict:
     resp = requests.post(
         f"{OLLAMA_BASE_URL}/api/chat",
+        allow_redirects=False, proxies={"http": "", "https": "", "all": ""},
         json={
             "model": OLLAMA_MODEL,
             "format": "json",
@@ -522,8 +434,10 @@ def generate_dynamic_questions(
     candidate_level: str = "auto",
     in_bank: bool = True,
 ) -> list[QuestionItem]:
-    """Sinh bộ câu hỏi động từ CV/JD qua Gemini, OpenAI-compatible (Groq/OpenRouter) hoặc Ollama; tự fallback [] khi lỗi."""
+    """Dùng kho nội bộ hoặc Ollama cục bộ."""
     resolved_provider = (provider or PLANNER_PROVIDER or "bank").strip().lower()
+    if resolved_provider not in {"bank", "ollama"}:
+        raise ValueError("Chỉ chấp nhận bank hoặc ollama.")
     if resolved_provider == "bank":
         # Tương thích ngược với cờ ENABLE_DYNAMIC_CV_PLANNER=true (dùng Ollama)
         is_enabled = ENABLE_DYNAMIC_CV_PLANNER if enabled is None else bool(enabled)
@@ -540,10 +454,10 @@ def generate_dynamic_questions(
     if resolved_provider == "ollama" and not (cv_text or "").strip() and not (jd_text or "").strip():
         return []
 
-    default_n = DYNAMIC_CV_QUESTION_COUNT if resolved_provider in ("gemini", "openai_compat") else min(3, DYNAMIC_CV_QUESTION_COUNT)
+    default_n = min(3, DYNAMIC_CV_QUESTION_COUNT)
     target_n = max(1, min(8, default_n if count is None else int(count)))
 
-    safe_cv = redact_pii_for_external_api((cv_text or "")[:1800]) if resolved_provider != "ollama" else (cv_text or "")[:1200]
+    safe_cv = (cv_text or "")[:1200]
     safe_jd = (jd_text or "")[:1200]
     cache_payload = json.dumps(
         {
@@ -574,22 +488,14 @@ def generate_dynamic_questions(
         f"Kỹ năng khớp: {', '.join(analysis.skills_matched) or 'Không rõ'}\n"
         f"Skill gaps cần khai thác: {', '.join(analysis.skill_gaps) or 'Không rõ'}\n"
         f"Từ khóa công nghệ: {', '.join(analysis.tech_keywords)}\n"
-        f"Trích đoạn CV (đã ẩn danh PII): {safe_cv or 'Chưa cung cấp'}\n"
+        f"Trích đoạn CV: {safe_cv or 'Chưa cung cấp'}\n"
         f"Trích đoạn JD: {safe_jd or 'Chưa cung cấp'}\n"
         "Trả về JSON danh sách câu hỏi kỹ thuật tiếng Việt (giữ nguyên thuật ngữ IT tiếng Anh):"
     )
 
     try:
-        if resolved_provider == "gemini":
-            data = _call_gemini_planner(DYNAMIC_PLANNER_SYSTEM, prompt)
-            id_prefix = "api"
-        elif resolved_provider == "openai_compat":
-            data = _call_openai_compat_planner(DYNAMIC_PLANNER_SYSTEM, prompt)
-            id_prefix = "api"
-        else:
-            data = _call_ollama_planner(DYNAMIC_PLANNER_SYSTEM, prompt)
-            id_prefix = "dyn"
-
+        data = _call_ollama_planner(DYNAMIC_PLANNER_SYSTEM, prompt)
+        id_prefix = "dyn"
         raw_qs = data.get("questions", [])
         if not isinstance(raw_qs, list):
             return []

@@ -5,6 +5,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 import requests
+from pydantic import BaseModel, Field, StrictFloat
 
 from src.agents.interviewer import detect_answer_red_flags
 from src.agents.memory import InterviewMemory, get_level_profile, infer_candidate_level
@@ -72,6 +73,8 @@ class QuestionReview:
     topic: str
     covered: str
     missing: str
+    answer_excerpt: str = ""
+    question_id: str = ""
 
 
 @dataclass
@@ -102,15 +105,20 @@ def _clamp_score(val, default: float = 6.5) -> float:
         return default
 
 
-def _parse_criterion(data: dict, key: str, label: str) -> CriterionScore:
-    item = data.get(key)
-    if isinstance(item, dict):
-        return CriterionScore(
-            name=label,
-            score=_clamp_score(item.get("score")),
-            comment=str(item.get("comment", "Đạt mức trung bình.")).strip() or "Đạt mức trung bình.",
-        )
-    return CriterionScore(name=label, score=_clamp_score(item), comment="Đạt mức trung bình.")
+class _RubricItem(BaseModel):
+    score: StrictFloat = Field(ge=0, le=10, allow_inf_nan=False)
+    comment: str = Field(min_length=1, pattern=r"\S")
+
+
+class _RubricScores(BaseModel):
+    technical_accuracy: _RubricItem
+    technical_depth: _RubricItem
+    problem_solving: _RubricItem
+    communication_voice: _RubricItem
+
+
+def _criterion(item: _RubricItem, label: str) -> CriterionScore:
+    return CriterionScore(label, round(item.score, 1), item.comment.strip())
 
 
 def _ensure_list(val, default: list[str]) -> list[str]:
@@ -235,11 +243,14 @@ def _build_turn_analysis(
         else:
             missing_txt = "Đã bao phủ các ý chính." if ref_pts else "Không ghi nhận lỗ hổng lớn."
 
-        reviews.append(QuestionReview(turn=idx, topic=topic_label, covered=covered_txt, missing=missing_txt))
+        reviews.append(QuestionReview(
+            turn=idx, topic=topic_label, covered=covered_txt, missing=missing_txt,
+            answer_excerpt=t.answer_corrected[:200], question_id=t.question_id,
+        ))
 
         voice_line = (
             f"\n- Speech: {t.duration_sec}s, {t.wpm} WPM, khoảng lặng {t.pause_ratio*100:.1f}%, {t.filler_count} từ đệm"
-            if has_voice
+            if t.duration_sec > 0
             else (f"\n- Từ đệm trong văn bản: {t.filler_count}" if t.filler_count > 0 else "")
         )
         flag_line = (
@@ -273,8 +284,9 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
             used_fallback=True,
         )
 
-    avg_wpm = round(sum(t.wpm for t in turns) / len(turns), 1)
-    avg_pause = round(sum(t.pause_ratio for t in turns) / len(turns), 3)
+    spoken = [t for t in turns if t.duration_sec > 0]
+    avg_wpm = round(sum(t.wpm for t in spoken) / len(spoken), 1) if spoken else 0.0
+    avg_pause = round(sum(t.pause_ratio for t in spoken) / len(spoken), 3) if spoken else 0.0
     total_fillers = sum(t.filler_count for t in turns)
     total_dur = round(sum(t.duration_sec for t in turns), 1)
     has_voice = total_dur > 0.0
@@ -283,7 +295,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
     transcript_lines, py_reviews, severe_flags = _build_turn_analysis(memory, expected_map, has_voice)
 
     voice_summary = (
-        f"Tổng hợp giọng nói: {len(turns)} lượt | Tổng thời lượng {total_dur}s | "
+        f"Tổng hợp giọng nói: {len(spoken)}/{len(turns)} lượt có âm thanh | Tổng thời lượng {total_dur}s | "
         f"Tốc độ TB {avg_wpm} WPM | Khoảng lặng TB {avg_pause*100:.1f}% | Tổng từ đệm {total_fillers}"
         if has_voice
         else f"Chế độ: Nhập văn bản ({len(turns)} lượt, không có audio, tổng từ đệm {total_fillers} — chỉ chấm communication_voice theo độ mạch lạc văn bản)."
@@ -344,6 +356,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
     try:
         resp = requests.post(
             f"{OLLAMA_BASE_URL}/api/chat",
+            allow_redirects=False, proxies={"http": "", "https": "", "all": ""},
             json={
                 "model": OLLAMA_MODEL,
                 "format": "json",
@@ -359,10 +372,11 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
         resp.raise_for_status()
         data = _parse_json_dict(resp.json()["message"]["content"])
 
-        c1 = _parse_criterion(data, "technical_accuracy", "Technical Accuracy (Độ chính xác kỹ thuật)")
-        c2 = _parse_criterion(data, "technical_depth", "Technical Depth (Chiều sâu kiến thức)")
-        c3 = _parse_criterion(data, "problem_solving", "Problem Solving (Tư duy giải quyết vấn đề)")
-        c4 = _parse_criterion(data, "communication_voice", "Communication & Voice (Giao tiếp & Giọng nói)")
+        scores = _RubricScores.model_validate(data)
+        c1 = _criterion(scores.technical_accuracy, "Technical Accuracy (Độ chính xác kỹ thuật)")
+        c2 = _criterion(scores.technical_depth, "Technical Depth (Chiều sâu kiến thức)")
+        c3 = _criterion(scores.problem_solving, "Problem Solving (Tư duy giải quyết vấn đề)")
+        c4 = _criterion(scores.communication_voice, "Communication & Voice (Giao tiếp & Giọng nói)")
 
         c1.score = min(c1.score, tech_cap)
         c2.score = min(c2.score, tech_cap)
@@ -393,7 +407,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
         if len(severe_flags) >= 3:
             improvements.insert(
                 0,
-                "Đánh giá thẳng: Ứng viên đang làm theo cảm tính (vibe-coding), hổng kiến thức nền tảng cốt lõi và bỏ qua các nguyên tắc bảo mật, kiểm thử, thiết kế hệ thống — chưa đạt yêu cầu triển khai thực tế.",
+                "Có nhiều cảnh báo theo quy tắc. Hãy đối chiếu từng câu trả lời trước khi kết luận.",
             )
 
         return EvaluationResult(
@@ -415,7 +429,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
             used_fallback=False,
         )
     except Exception as exc:
-        print(f"[Evaluator] Fallback triggered: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"[Evaluator] Dùng ước lượng dự phòng ({type(exc).__name__}).", file=sys.stderr)
         # Fallback định lượng an toàn khi Ollama gặp sự cố (vẫn giữ tech_cap, py_reviews và nhánh text-only)
         avg_words = sum(len(t.answer_corrected.split()) for t in turns) / len(turns)
         tech_score = min(_clamp_score(5.5 + min(3.0, avg_words / 15.0)), tech_cap)
@@ -436,7 +450,7 @@ def evaluate_interview_structured(memory: InterviewMemory, temperature: float = 
             problem_solving=CriterionScore("Problem Solving (Tư duy giải quyết vấn đề)", tech_score, "Ước lượng dự phòng."),
             communication_voice=CriterionScore("Communication & Voice (Giao tiếp & Giọng nói)", comm_score, comm_comment),
             overall_score=overall,
-            strengths=["Hoàn thành đầy đủ các lượt trả lời phỏng vấn."] if not severe_flags else ["Chưa thể hiện được điểm mạnh kỹ thuật đạt chuẩn."],
+            strengths=["Chưa đủ căn cứ để kết luận khi chấm dự phòng."],
             improvements=severe_flags[:3] or ["Kiểm tra lại dịch vụ Ollama local để nhận phân tích chi tiết hơn."],
             recommendations=["Tiếp tục luyện trả lời súc tích và giảm từ đệm."],
             question_reviews=py_reviews,
@@ -477,14 +491,17 @@ def format_evaluation_markdown(res: EvaluationResult, role_topic: str) -> str:
 
     review_section = ""
     if res.question_reviews:
+        def cell(value: str) -> str:
+            return " ".join(value.split()).replace("|", r"\|")
+
         review_rows = "\n".join(
-            f"| Lượt {r.turn} ({r.topic}) | {r.covered} | {r.missing} |"
+            f"| Lượt {r.turn} ({cell(r.topic)}) | {cell(r.answer_excerpt)} | {cell(r.covered)} | {cell(r.missing)} |"
             for r in res.question_reviews
         )
         review_section = (
             f"\n### 2. Phân tích chi tiết theo từng lượt\n"
-            f"| Lượt / Chủ đề | Đã nêu được | Còn thiếu / Rủi ro |\n"
-            f"| :--- | :--- | :--- |\n"
+            f"| Lượt / Chủ đề | Đầu câu trả lời (tối đa 200 ký tự) | Đã nêu được | Còn thiếu / Rủi ro |\n"
+            f"| :--- | :--- | :--- | :--- |\n"
             f"{review_rows}\n"
         )
         sec_strengths, sec_improve, sec_recs = "3", "4", "5"

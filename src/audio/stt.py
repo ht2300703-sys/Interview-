@@ -67,11 +67,16 @@ def _get_model(
     model_name: str | None = None,
     device: str | None = None,
     compute_type: str | None = None,
-    local_files_only: bool = False,
+    local_files_only: bool | None = None,
 ) -> WhisperModel:
     m_name = model_name or WHISPER_MODEL
     m_dev = device or WHISPER_DEVICE
     m_comp = compute_type or WHISPER_COMPUTE_TYPE
+    use_local = (
+        os.environ.get("HF_HUB_OFFLINE", "1").strip().lower() not in ("0", "false", "no")
+        if local_files_only is None
+        else local_files_only
+    )
     key = (m_name, m_dev, m_comp)
 
     if key not in _model_cache:
@@ -80,7 +85,7 @@ def _get_model(
                 m_name,
                 device=m_dev,
                 compute_type=m_comp,
-                local_files_only=local_files_only,
+                local_files_only=use_local,
             )
         except Exception:
             if m_dev != "cpu":
@@ -90,7 +95,7 @@ def _get_model(
                         m_name,
                         device="cpu",
                         compute_type="int8",
-                        local_files_only=local_files_only,
+                        local_files_only=use_local,
                     )
                 return _model_cache[cpu_key]
             raise
@@ -181,7 +186,7 @@ def transcribe_audio(
     language: str | None = None,
     hotwords: str | None = DEFAULT_HOTWORDS,
     model_name: str | None = None,
-    local_files_only: bool = False,
+    local_files_only: bool | None = None,
 ) -> STTResult:
     """Chuyển giọng nói sang văn bản 100% local bằng faster-whisper (GPU RTX 3050) + Speech Metrics."""
     t0 = time.perf_counter()
@@ -257,7 +262,7 @@ def transcribe_audio(
             latency_sec=round(time.perf_counter() - t0, 2),
             pause_ratio=1.0,
             speech_duration_sec=0.0,
-            status="decode_error",
+            status="model_error",
         )
 
     try:

@@ -250,6 +250,7 @@ def correct_asr_text_detailed(
     try:
         resp = requests.post(
             f"{OLLAMA_BASE_URL}/api/chat",
+            allow_redirects=False, proxies={"http": "", "https": "", "all": ""},
             json={
                 "model": OLLAMA_MODEL,
                 "messages": [

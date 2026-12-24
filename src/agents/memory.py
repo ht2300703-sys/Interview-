@@ -174,6 +174,86 @@ class InterviewMemory:
     sparse_turns: int = 0
     wrap_up_asked: bool = False
 
+    def to_dict(self) -> dict[str, Any]:
+        """Tuần tự hóa toàn bộ trạng thái phiên sang JSON-safe dict để lưu SQLite."""
+        from dataclasses import asdict
+
+        return {
+            "role_topic": self.role_topic,
+            "candidate_level": self.candidate_level,
+            "analysis": asdict(self.analysis) if self.analysis is not None else None,
+            "planned_questions": [asdict(q) for q in self.planned_questions],
+            "asked_question_ids": sorted(self.asked_question_ids),
+            "current_question": asdict(self.current_question) if self.current_question is not None else None,
+            "current_followups": self.current_followups,
+            "turns": [asdict(t) for t in self.turns],
+            "history": list(self.history),
+            "notes_strengths": list(self.notes_strengths),
+            "notes_gaps": list(self.notes_gaps),
+            "turn_scores": list(self.turn_scores),
+            "severe_red_flag_total": self.severe_red_flag_total,
+            "closing_requests": self.closing_requests,
+            "interview_completed": self.interview_completed,
+            "completion_reason": self.completion_reason,
+            "phase": self.phase,
+            "ownership_probed": self.ownership_probed,
+            "ladder_depth": self.ladder_depth,
+            "topic_scores": {k: list(v) for k, v in self.topic_scores.items()},
+            "covered_topics": list(self.covered_topics),
+            "checklist": [asdict(c) for c in self.checklist],
+            "pressure_asked": self.pressure_asked,
+            "behavioral_turns": self.behavioral_turns,
+            "behavioral_done": self.behavioral_done,
+            "motivation_done": self.motivation_done,
+            "candidate_asked_question": self.candidate_asked_question,
+            "cv_project_overridden": self.cv_project_overridden,
+            "sparse_turns": self.sparse_turns,
+            "wrap_up_asked": self.wrap_up_asked,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "InterviewMemory":
+        """Khôi phục InterviewMemory từ JSON dict đã lưu trong SQLite."""
+        from src.agents.analyzer import CVJDAnalysis
+
+        raw_an = data.get("analysis")
+        analysis = CVJDAnalysis(**raw_an) if isinstance(raw_an, dict) else None
+        raw_cur = data.get("current_question")
+        cur_q = QuestionItem(**raw_cur) if isinstance(raw_cur, dict) else None
+
+        return cls(
+            role_topic=str(data.get("role_topic", "AI Engineer (RAG, LLM, Python)")),
+            candidate_level=str(data.get("candidate_level", "auto")),
+            analysis=analysis,
+            planned_questions=[QuestionItem(**q) for q in (data.get("planned_questions") or []) if isinstance(q, dict)],
+            asked_question_ids=set(data.get("asked_question_ids") or []),
+            current_question=cur_q,
+            current_followups=int(data.get("current_followups", 0)),
+            turns=[TurnRecord(**t) for t in (data.get("turns") or []) if isinstance(t, dict)],
+            history=list(data.get("history") or []),
+            notes_strengths=list(data.get("notes_strengths") or []),
+            notes_gaps=list(data.get("notes_gaps") or []),
+            turn_scores=[float(x) for x in (data.get("turn_scores") or [])],
+            severe_red_flag_total=int(data.get("severe_red_flag_total", 0)),
+            closing_requests=int(data.get("closing_requests", 0)),
+            interview_completed=bool(data.get("interview_completed", False)),
+            completion_reason=str(data.get("completion_reason", "")),
+            phase=str(data.get("phase", "warmup")),
+            ownership_probed=bool(data.get("ownership_probed", False)),
+            ladder_depth=int(data.get("ladder_depth", 0)),
+            topic_scores={str(k): [float(v) for v in vals] for k, vals in (data.get("topic_scores") or {}).items()},
+            covered_topics=list(data.get("covered_topics") or []),
+            checklist=[ChecklistItem(**c) for c in (data.get("checklist") or []) if isinstance(c, dict)],
+            pressure_asked=bool(data.get("pressure_asked", False)),
+            behavioral_turns=int(data.get("behavioral_turns", 0)),
+            behavioral_done=bool(data.get("behavioral_done", False)),
+            motivation_done=bool(data.get("motivation_done", False)),
+            candidate_asked_question=bool(data.get("candidate_asked_question", False)),
+            cv_project_overridden=bool(data.get("cv_project_overridden", False)),
+            sparse_turns=int(data.get("sparse_turns", 0)),
+            wrap_up_asked=bool(data.get("wrap_up_asked", False)),
+        )
+
     def init_checklist(self, max_items: int = 4) -> None:
         """Khởi tạo Checklist các mảng năng lực cần kiểm chứng (mỗi mục 1 topic độc nhất)."""
         seen: set[str] = set()
@@ -344,10 +424,10 @@ class InterviewMemory:
         if len(self.turns) > max_recent_turns:
             earlier = self.turns[:-max_recent_turns]
             topics = [t.topic or "General" for t in earlier]
-            avg_wpm = round(sum(t.wpm for t in earlier) / len(earlier), 1)
+            spoken = [t.wpm for t in earlier if t.duration_sec > 0]
+            speed = f", tốc độ nói trung bình {sum(spoken)/len(spoken):.1f} WPM" if spoken else ""
             parts.append(
-                f"Tóm tắt {len(earlier)} lượt trước đó: đã hỏi các chủ đề {', '.join(dict.fromkeys(topics))}, "
-                f"tốc độ nói trung bình {avg_wpm} WPM."
+                f"Tóm tắt {len(earlier)} lượt trước đó: đã hỏi các chủ đề {', '.join(dict.fromkeys(topics))}{speed}."
             )
         if self.notes_strengths:
             parts.append("Điểm mạnh đã ghi nhận: " + "; ".join(self.notes_strengths[-4:]) + ".")

@@ -1,3 +1,5 @@
+> Tài liệu lịch sử của nhóm. Với bản bảo vệ mới, dùng README.md và CS311_Ban_giao.md. Không dùng thông số hay chỉ dẫn trong tài liệu cũ để kết luận trạng thái hiện tại.
+
 # Tổng hợp thay đổi nâng cấp Interviewer, Evaluator, TTS và kho câu hỏi
 
 Tài liệu ghi lại toàn bộ thay đổi trên nhánh `feat/ui-dark-studio` so với commit gốc `04cf994` (`main`), bao gồm nâng cấp Agent, phân cấp kinh nghiệm, cô lập ngành, TTS cục bộ, cấu hình và kết quả kiểm chứng.

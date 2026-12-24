@@ -21,6 +21,11 @@ fi
 
 OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://127.0.0.1:11434}"
 OLLAMA_MODEL="${OLLAMA_MODEL:-qwen2.5:3b}"
+if [[ ! "$OLLAMA_BASE_URL" =~ ^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?/?$ ]]; then
+  echo "Hãy dùng Ollama cục bộ." >&2
+  exit 1
+fi
+export OLLAMA_NO_CLOUD=1
 BG_MODE=false
 
 for arg in "$@"; do
@@ -28,7 +33,7 @@ for arg in "$@"; do
     --bg) BG_MODE=true ;;
     -h|--help)
       echo "Cách dùng: ./start_ollama.sh [--bg]"
-      echo "  Mặc định: khởi động ollama serve, tự pull model từ .env (${OLLAMA_MODEL}) và giữ tiến trình ở foreground."
+      echo "  Mặc định: khởi động ollama serve, kiểm tra model đã cài theo .env (${OLLAMA_MODEL}) và giữ tiến trình ở foreground."
       echo "  --bg    : chạy ollama serve ở chế độ nền (ghi log vào /tmp/ollama_serve.log)."
       exit 0
       ;;
@@ -52,8 +57,8 @@ ensure_model() {
   if ollama list 2>/dev/null | awk 'NR>1 {print $1}' | grep -Eq "^${OLLAMA_MODEL}(:latest)?$"; then
     echo "Model đã sẵn sàng: ${OLLAMA_MODEL}"
   else
-    echo "Chưa có model ${OLLAMA_MODEL}, đang tải (ollama pull)..."
-    ollama pull "${OLLAMA_MODEL}"
+    echo "Chưa có model. Hãy tải trước khi demo bằng ollama pull $OLLAMA_MODEL" >&2
+    return 1
   fi
 }
 

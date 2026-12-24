@@ -176,12 +176,10 @@ class HybridQuestionRetriever:
         try:
             from sentence_transformers import SentenceTransformer
 
-            try:
-                self._embedder = SentenceTransformer(
-                    EMBEDDING_MODEL_NAME, device="cpu", local_files_only=True
-                )
-            except Exception:
-                self._embedder = SentenceTransformer(EMBEDDING_MODEL_NAME, device="cpu")
+            use_local = os.environ.get("HF_HUB_OFFLINE", "1").strip().lower() not in ("0", "false", "no")
+            self._embedder = SentenceTransformer(
+                EMBEDDING_MODEL_NAME, device="cpu", local_files_only=use_local
+            )
             self._doc_embeddings = self._embedder.encode(
                 self.corpus_texts, normalize_embeddings=True, show_progress_bar=False
             )

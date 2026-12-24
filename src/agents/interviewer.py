@@ -197,6 +197,7 @@ def _is_sparse_candidate_turn(text: str) -> bool:
 
 # (regex_pattern, description, is_severe, domain: "ai" | "any")
 # Dùng [^.!?\n]{0,60} thay cho .* để không khớp nhầm xuyên qua nhiều câu khác nhau
+_KEY_WARNING = "Hardcode API key trong mã nguồn / đẩy public lên GitHub (rò rỉ khóa bảo mật nghiêm trọng)"
 _RED_FLAG_RULES: list[tuple[str, str, bool, str]] = [
     (
         r"(?:ri\s*ắc|rì\s*ác|react)[^.!?\n]{0,60}(?:giao\s*diện|ui|nút\s*bấm|facebook|phây\s*búc)",
@@ -212,7 +213,7 @@ _RED_FLAG_RULES: list[tuple[str, str, bool, str]] = [
     ),
     (
         r"(?:api\s*key[^.!?\n]{0,45}(?:public|github|file\s*code)|(?:gán|gắn|hard\s*code)[^.!?\n]{0,25}api\s*key)",
-        "Hardcode API key trong mã nguồn / đẩy public lên GitHub (rò rỉ khóa bảo mật nghiêm trọng)",
+        _KEY_WARNING,
         True,
         "any",
     ),
@@ -267,6 +268,16 @@ _RED_FLAG_RULES: list[tuple[str, str, bool, str]] = [
 ]
 
 
+# Phủ định hành vi công khai khóa khác với việc thừa nhận thiếu kiểm soát.
+# Không bỏ các lỗi dạng "không kiểm tra", "không mã hóa" của quy tắc khác.
+_KEY_DENIAL = re.compile(
+    r"\b(?:không|chẳng|chưa|đừng|tránh)\s+"
+    r"(?:(?:bao giờ|nên|được|thể|từng|hề|có|trực tiếp)\s+){0,3}"
+    r"(?:đưa|đẩy|đăng|để|lưu|public|công khai|commit|push|gán|gắn|hard\s*code|ghi|up|chia sẻ)"
+    r"(?:\s+(?:trực tiếp|cứng|thẳng|giá trị|một|bất kỳ))*\s+api\s*key\b"
+)
+
+
 def detect_answer_red_flags(text: str, role_topic: str = "", topic: str = "") -> list[tuple[str, bool]]:
     """Phát hiện nhanh lỗ hổng kỹ thuật/bảo mật nghiêm trọng (is_severe=True), có lọc ngữ cảnh ngành."""
     ctx_scope = f"{role_topic} {topic}".lower()
@@ -282,19 +293,21 @@ def detect_answer_red_flags(text: str, role_topic: str = "", topic: str = "") ->
     for pattern, desc, is_severe, domain in _RED_FLAG_RULES:
         if domain == "ai" and is_non_ai_role:
             continue
-        if re.search(pattern, lowered):
+        candidate = _KEY_DENIAL.sub(" ", lowered) if desc == _KEY_WARNING else lowered
+        if re.search(pattern, candidate):
             found.append((desc, is_severe))
     return found
 
 
-def _clean_reply_for_voice(text: str) -> str:
+def _clean_reply_for_voice(text: str, truncate_after_question: bool = True) -> str:
     cleaned = re.sub(r"[*_`#>]+", "", text or "")
     cleaned = re.sub(r"^\s*[-•]\s*", "", cleaned, flags=re.MULTILINE)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     # Chặn cứng lỗi model 3B nhồi 2-3 câu hỏi hoặc nối thêm "Hay bạn muốn..." sau dấu '?' đầu tiên
-    q_pos = cleaned.find("?")
-    if q_pos != -1:
-        cleaned = cleaned[: q_pos + 1].strip()
+    if truncate_after_question:
+        q_pos = cleaned.find("?")
+        if q_pos != -1:
+            cleaned = cleaned[: q_pos + 1].strip()
     return cleaned
 
 
@@ -679,11 +692,17 @@ class InterviewerAgent:
             self.memory.history.append({"role": "assistant", "content": msg})
             return msg, round(time.perf_counter() - t0, 2)
 
-        def _generate_conversational_turn(guidance_text: str, fallback_text: str, max_tokens: int = 180) -> str:
+        def _generate_conversational_turn(
+            guidance_text: str,
+            fallback_text: str,
+            max_tokens: int = 180,
+            truncate_after_question: bool = True,
+        ) -> str:
             """Tạo câu chuyển pha tự nhiên bằng LLM (phản hồi câu vừa nói rồi đặt câu hỏi mới), fallback nếu Ollama lỗi."""
             try:
                 resp = requests.post(
                     f"{OLLAMA_BASE_URL}/api/chat",
+                    allow_redirects=False, proxies={"http": "", "https": "", "all": ""},
                     json={
                         "model": OLLAMA_MODEL,
                         "messages": self._build_request_messages(user_text, guidance=guidance_text),
@@ -693,7 +712,10 @@ class InterviewerAgent:
                     timeout=90,
                 )
                 resp.raise_for_status()
-                out = _clean_reply_for_voice(resp.json()["message"]["content"])
+                out = _clean_reply_for_voice(
+                    resp.json()["message"]["content"],
+                    truncate_after_question=truncate_after_question,
+                )
                 if out:
                     return out
             except Exception:
@@ -712,7 +734,9 @@ class InterviewerAgent:
                     "Hãy trả lời TRỰC TIẾP và thực tế trong 2 câu (nếu hỏi lương/phúc lợi: nêu rõ mức lương thỏa thuận theo năng lực đánh giá sau phỏng vấn và chế độ BHXH đầy đủ theo luật), "
                     "rồi thông báo HR sẽ phản hồi kết quả trong 3–5 ngày làm việc và mời bấm nút Đánh giá kết thúc. TUYỆT ĐỐI KHÔNG đặt thêm câu hỏi."
                 )
-                qa_reply = _generate_conversational_turn(qa_guidance, _CLOSING_REPLY, max_tokens=200)
+                qa_reply = _generate_conversational_turn(
+                    qa_guidance, _CLOSING_REPLY, max_tokens=220, truncate_after_question=False
+                )
                 return _finish_interview(qa_reply, "interviewer_completed")
             return _finish_interview(_CLOSING_REPLY, "interviewer_completed")
 
@@ -1027,11 +1051,12 @@ class InterviewerAgent:
         try:
             resp = requests.post(
                 f"{OLLAMA_BASE_URL}/api/chat",
+                allow_redirects=False, proxies={"http": "", "https": "", "all": ""},
                 json={
                     "model": OLLAMA_MODEL,
                     "messages": req_messages,
                     "stream": False,
-                    "options": {"temperature": 0.5, "num_ctx": 2048, "num_predict": 110 if lock_next_question else 120},
+                    "options": {"temperature": 0.5, "num_ctx": 2048, "num_predict": 150 if lock_next_question else 180},
                 },
                 timeout=120,
             )
@@ -1068,9 +1093,9 @@ class InterviewerAgent:
             self.memory.ladder_depth = 0
         else:
             self.memory.current_question = None
-            self.memory.phase = "completed"
-            self.memory.interview_completed = True
-            self.memory.completion_reason = "questions_exhausted"
+            # Câu tự do chưa có ID. Chỉ kết thúc qua nhánh dừng ở trên.
+            self.memory.current_followups = 0
+            self.memory.ladder_depth = 0
 
         self.memory.history.append({"role": "user", "content": user_text})
         self.memory.history.append({"role": "assistant", "content": reply})
