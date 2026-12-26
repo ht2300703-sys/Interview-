@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <!-- Solid dark canvas background -->
+  <rect width="512" height="512" fill="#0E1114"/>
+
+  <!-- Rounded dark slate tile -->
+  <rect x="44" y="44" width="424" height="424" rx="92" fill="#151A20" stroke="#262F3B" stroke-width="4"/>
+
+  <!-- Left code bracket '<' (Candidate / Input) -->
+  <path d="M174 176L106 256L174 336" stroke="#2563EB" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Right code bracket '>' (AI Interviewer / Output) -->
+  <path d="M338 176L406 256L338 336" stroke="#3B82F6" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Centered vertical soundwave bars -->
+  <rect x="192" y="216" width="28" height="80" rx="14" fill="#2563EB"/>
+  <rect x="242" y="168" width="28" height="176" rx="14" fill="#3B82F6"/>
+  <rect x="292" y="216" width="28" height="80" rx="14" fill="#3B82F6"/>
+
+  <!-- Subtle emerald live-signal accent dot -->
+  <circle cx="388" cy="124" r="14" fill="#10B981"/>
+</svg>

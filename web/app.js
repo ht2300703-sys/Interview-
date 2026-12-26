@@ -48,7 +48,6 @@
     topicStrip: $("topic-strip"),
     activeTopicBadge: $("active-topic-badge"),
     activeDiffBadge: $("active-diff-badge"),
-    activeQuestionHint: $("active-question-hint"),
     transcriptList: $("transcript-list"),
     emptyState: $("empty-state"),
     consoleAlert: $("console-alert"),
@@ -60,10 +59,6 @@
     langSelect: $("lang-select"),
     postCorrToggle: $("post-corr-toggle"),
     handsfreeToggle: $("handsfree-toggle"),
-    audioUploadLabel: $("audio-upload-label"),
-    audioUploadInput: $("audio-upload-input"),
-    sampleSelect: $("sample-select"),
-    runSampleBtn: $("run-sample-btn"),
     textForm: $("text-form"),
     textInput: $("text-input"),
     textSendBtn: $("text-send-btn"),
@@ -157,10 +152,6 @@
     els.recordBtn.disabled = !canInteract && !state.recording;
     els.textInput.disabled = !canInteract || state.recording;
     els.textSendBtn.disabled = !canInteract || state.recording;
-    els.audioUploadInput.disabled = !canInteract || state.recording;
-    els.audioUploadLabel.classList.toggle("is-disabled", !canInteract || state.recording);
-    els.audioUploadLabel.setAttribute("aria-disabled", String(!canInteract || state.recording));
-    els.runSampleBtn.disabled = !canInteract || state.recording || !els.sampleSelect.value;
     els.evaluateBtn.disabled = !state.active || state.busy || state.recording || state.micPending || state.turnCount === 0;
     els.startBtn.disabled = state.busy || state.recording || state.micPending;
     els.resetBtn.disabled = state.busy || state.micPending;
@@ -301,12 +292,10 @@
     if (!currentQuestion) {
       els.activeTopicBadge.textContent = "Khởi động";
       els.activeDiffBadge.textContent = "Giới thiệu";
-      els.activeQuestionHint.textContent = "Giới thiệu bản thân và dự án kỹ thuật tâm đắc nhất.";
       return;
     }
     els.activeTopicBadge.textContent = currentQuestion.topic;
     els.activeDiffBadge.textContent = currentQuestion.difficulty;
-    els.activeQuestionHint.textContent = currentQuestion.question;
   }
 
   // Word-level diff highlight between Raw ASR and Post-Corrected ASR
@@ -405,7 +394,7 @@
 
   function renderRagInspector() {
     if (!state.analysis) {
-      els.ragContextBody.innerHTML = `<p class="muted-placeholder">Sau khi phân tích CV/JD, danh sách Skill Gaps, Whisper Hotwords và câu hỏi truy xuất từ RAG 2.0 sẽ hiển thị tại đây.</p>`;
+      els.ragContextBody.innerHTML = `<p class="muted-placeholder">Sau khi phân tích CV/JD, tóm tắt hồ sơ, Skill Gaps, Whisper Hotwords và Episodic Memory sẽ hiển thị tại đây.</p>`;
       return;
     }
 
@@ -417,14 +406,6 @@
     const kwsHtml = (a.tech_keywords || []).length
       ? a.tech_keywords.map((k) => `<span class="tag">${escapeHtml(k)}</span>`).join("")
       : `<span class="muted-placeholder">Mặc định</span>`;
-
-    const qsHtml = (state.plannedQuestions || [])
-      .slice(0, 5)
-      .map(
-        (q) =>
-          `<li><strong>[${escapeHtml(q.topic)} | ${escapeHtml(q.difficulty)}]</strong> ${escapeHtml(q.question)}</li>`
-      )
-      .join("");
 
     const memStrengths = (state.memoryNotes.strengths || [])
       .map((n) => `<span class="tag tag-ok">${escapeHtml(n)}</span>`)
@@ -461,10 +442,6 @@
         <div class="tag-list">${kwsHtml}</div>
       </div>
       ${memSection}
-      <div>
-        <h3 class="rag-block-title">Kế hoạch hỏi (hiện tối đa 5 câu)</h3>
-        <ol class="planned-q-list">${qsHtml}</ol>
-      </div>
     `;
   }
 
@@ -510,16 +487,6 @@
       } else {
         els.ollamaPill.className = "status-pill status-offline";
         els.ollamaStatusText.textContent = "Ollama chưa bật";
-      }
-
-      if (Array.isArray(data.samples) && data.samples.length > 0) {
-        els.sampleSelect.innerHTML = `<option value="">Mẫu audio có sẵn…</option>`;
-        data.samples.forEach((s) => {
-          const opt = document.createElement("option");
-          opt.value = s.id;
-          opt.textContent = s.filename;
-          els.sampleSelect.appendChild(opt);
-        });
       }
     } catch {
       els.ollamaPill.className = "status-pill status-offline";
@@ -762,33 +729,6 @@
     await sendTextAnswer(text);
   }
 
-  async function handleSampleRun() {
-    const sampleId = els.sampleSelect.value;
-    if (!sampleId || !state.sessionId) return;
-    showConsoleAlert("");
-    setBusy(true, `Đang chạy mẫu ${sampleId}.wav qua STT + Post-Correction…`);
-
-    try {
-      const res = await fetch(`/api/session/${encodeURIComponent(state.sessionId)}/sample`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sample_id: sampleId,
-          language: els.langSelect.value,
-          use_post_correction: els.postCorrToggle.checked,
-          context_keywords: state.contextKeywords,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Lỗi chạy file mẫu.");
-      applyTurnResponse(data);
-    } catch (err) {
-      showConsoleAlert(err.message || "Không thể chạy mẫu audio.", true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleEvaluate() {
     if (!state.sessionId || state.turnCount === 0) return;
     setBusy(true, "Đang chấm điểm Rubric 4 tiêu chí…");
@@ -930,7 +870,6 @@
   // Event bindings
   els.startForm.addEventListener("submit", handleStartSession);
   els.textForm.addEventListener("submit", handleTextSubmit);
-  els.runSampleBtn.addEventListener("click", handleSampleRun);
   els.evaluateBtn.addEventListener("click", handleEvaluate);
 
   els.toggleSetupBtn.addEventListener("click", () => {
@@ -953,16 +892,6 @@
   els.recordBtn.addEventListener("click", () => {
     if (state.recording) stopRecording();
     else startRecording();
-  });
-
-  els.sampleSelect.addEventListener("change", syncControls);
-
-  els.audioUploadInput.addEventListener("change", () => {
-    const file = els.audioUploadInput.files && els.audioUploadInput.files[0];
-    if (file && state.active && !state.busy) {
-      sendAudioBlob(file, file.name);
-    }
-    els.audioUploadInput.value = "";
   });
 
   els.resetBtn.addEventListener("click", () => {

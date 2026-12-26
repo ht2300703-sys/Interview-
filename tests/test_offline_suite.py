@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import soundfile as sf
 
-import app
 import web_server
 from fastapi.testclient import TestClient
 from benchmarks.run_benchmarks import RAG_EVAL_QUERIES, compute_rag_metrics
@@ -153,37 +152,28 @@ class TestOfflineUnitSuite(unittest.TestCase):
             "Em dùng RAG để truy xuất tài liệu nội bộ trước khi đưa vào LLM nhằm giảm hallucination "
             "và cập nhật tri thức mới mà không cần huấn luyện lại mô hình."
         )
-        with patch.object(agent, "respond", wraps=agent.respond), patch(
-            "src.agents.interviewer.requests.post"
-        ) as mock_post, patch("app.text_to_speech", side_effect=FileNotFoundError("skip")):
+        answered_q = agent.memory.current_question
+        with patch("src.agents.interviewer.requests.post") as mock_post:
             mock_resp = MagicMock()
             mock_resp.json.return_value = {"message": {"content": fake_reply[0]}}
             mock_post.return_value = mock_resp
 
-            hist, _, _, _, updated_agent = app.process_text_turn(
-                long_answer, [{"role": "assistant", "content": q1.question}], "AI Engineer", agent
+            agent.respond(long_answer)
+            agent.record_turn(
+                question=q1.question,
+                answer_raw=long_answer,
+                answer_corrected=long_answer,
+                wpm=0.0,
+                filler_count=0,
+                duration_sec=0.0,
+                answered_question=answered_q,
             )
 
         # Turn vừa ghi phải gắn metadata của q1 (câu đã trả lời), KHÔNG phải q2 (câu mới chuyển sang)
-        self.assertEqual(updated_agent.memory.current_question.id, "llm_01")
-        self.assertEqual(updated_agent.memory.turns[-1].question_id, "rag_01")
-        self.assertEqual(updated_agent.memory.turns[-1].topic, "RAG")
-        self.assertTrue(len(updated_agent.memory.notes_strengths) >= 1)
-        self.assertEqual(len(hist), 3)
-
-    def test_gradio6_message_extraction_and_handlers(self):
-        self.assertEqual(
-            app._extract_message_text([{"type": "text", "text": "Câu hỏi 1?"}]),
-            "Câu hỏi 1?",
-        )
-        agent = InterviewerAgent("AI Engineer")
-        hist, audio_out, mic_out, msg, returned_agent = app.process_voice_turn(
-            None, [], "Tự động (Việt + Anh)", True, "RAG", "AI Engineer", agent
-        )
-        self.assertEqual(hist, [])
-        self.assertIsNone(audio_out)
-        self.assertIn("Chưa có file ghi âm", msg)
-        self.assertIs(returned_agent, agent)
+        self.assertEqual(agent.memory.current_question.id, "llm_01")
+        self.assertEqual(agent.memory.turns[-1].question_id, "rag_01")
+        self.assertEqual(agent.memory.turns[-1].topic, "RAG")
+        self.assertTrue(len(agent.memory.notes_strengths) >= 1)
 
     def test_atomic_turn_on_ollama_error(self):
         agent = InterviewerAgent("AI Engineer")

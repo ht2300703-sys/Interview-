@@ -44,7 +44,6 @@ from src.rag.retriever import HybridQuestionRetriever, get_role_allowed_topics, 
 
 DEFAULT_ROLE = "AI Engineer (RAG, LLM, Python, Docker, Redis)"
 WEB_DIR = os.path.join(BASE_DIR, "web")
-SAMPLE_AUDIO_DIR = os.path.join(BASE_DIR, "data", "test_audio")
 
 app = FastAPI(title="CS311 Voice Multi-Agent Technical Interviewer")
 retriever = HybridQuestionRetriever()
@@ -145,13 +144,6 @@ class TextTurnRequest(BaseModel):
     text: str
 
 
-class SampleTurnRequest(BaseModel):
-    sample_id: str
-    language: str | None = "vi"
-    use_post_correction: bool = True
-    context_keywords: str = ""
-
-
 class ResetRequest(BaseModel):
     role_topic: str = DEFAULT_ROLE
 
@@ -163,11 +155,6 @@ def _active_session(session_id: str) -> InterviewerAgent:
     if agent.memory.interview_completed:
         raise HTTPException(status_code=409, detail="Phiên đã kết thúc. Hãy chọn Chấm điểm Rubric.")
     return agent
-
-
-def _list_sample_audios() -> list[dict[str, str]]:
-    files = sorted(glob.glob(os.path.join(SAMPLE_AUDIO_DIR, "*.wav")))
-    return [{"id": os.path.splitext(os.path.basename(p))[0], "filename": os.path.basename(p)} for p in files]
 
 
 def _check_ollama_status() -> dict[str, Any]:
@@ -232,7 +219,6 @@ def health() -> dict[str, Any]:
             "planner_provider": PLANNER_PROVIDER,
         },
         "ollama": _check_ollama_status(),
-        "samples": _list_sample_audios(),
     }
 
 
@@ -612,22 +598,6 @@ async def voice_turn(
     return await asyncio.to_thread(
         _voice_turn_sync, session_id, tmp_path, language, use_post_correction, context_keywords
     )
-
-
-@app.post("/api/session/{session_id}/sample")
-def sample_turn(session_id: str, req: SampleTurnRequest) -> dict[str, Any]:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", req.sample_id):
-        raise HTTPException(status_code=400, detail="Mã file mẫu không hợp lệ.")
-    sample_path = os.path.join(SAMPLE_AUDIO_DIR, f"{req.sample_id}.wav")
-    if not os.path.exists(sample_path):
-        raise HTTPException(status_code=404, detail="Không tìm thấy file audio mẫu.")
-    with _get_session_lock(session_id):
-        agent = _active_session(session_id)
-        result = _run_audio_pipeline(
-            agent, sample_path, req.language, req.use_post_correction, req.context_keywords, session_prefix=session_id
-        )
-        _save_session(session_id, agent)
-        return result
 
 
 @app.post("/api/session/{session_id}/text")

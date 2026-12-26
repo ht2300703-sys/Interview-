@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0e1114">
-  <title>CS311 Voice Interview Studio — Whisper cục bộ</title>
+  <title>InterSim — Local Voice Interview Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/static/intersim_logo.svg">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -13,15 +14,11 @@
   <header class="topbar">
     <div class="topbar-brand">
       <div class="studio-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-          <line x1="12" x2="12" y1="19" y2="22"/>
-        </svg>
+        <img src="/static/intersim_logo.svg" alt="InterSim logo" width="36" height="36">
       </div>
       <div class="brand-text min-w-0">
-        <h1 class="app-title">Voice Interview Studio</h1>
-        <p class="app-subtitle">Phỏng vấn kỹ thuật đa tác nhân chạy cục bộ</p>
+        <h1 class="app-title">InterSim</h1>
+        <p class="app-subtitle">Mô phỏng phỏng vấn kỹ thuật đa tác nhân chạy cục bộ</p>
       </div>
     </div>
 
@@ -121,7 +118,6 @@
         <div class="topic-strip-main min-w-0">
           <span id="active-topic-badge" class="topic-chip">Khởi động</span>
           <span id="active-diff-badge" class="diff-chip">Giới thiệu</span>
-          <span id="active-question-hint" class="topic-hint truncate">Giới thiệu bản thân và dự án kỹ thuật tâm đắc nhất.</span>
         </div>
       </div>
 
@@ -138,7 +134,7 @@
             </div>
             <h2 class="empty-title">Sẵn sàng bắt đầu buổi phỏng vấn kỹ thuật</h2>
             <p class="empty-desc">
-              Chọn vị trí hoặc tải CV PDF ở phía trên rồi bấm <strong>Phân tích CV/JD &amp; Bắt đầu phỏng vấn</strong>. Bạn có thể trả lời trực tiếp bằng micro, tải file ghi âm hoặc nhập văn bản dự phòng.
+              Chọn vị trí hoặc tải CV PDF ở phía trên rồi bấm <strong>Phân tích CV/JD &amp; Bắt đầu phỏng vấn</strong>. Bạn có thể trả lời trực tiếp bằng micro hoặc nhập văn bản.
             </p>
           </div>
         </div>
@@ -198,23 +194,6 @@
               <input id="handsfree-toggle" name="handsfree_live" type="checkbox">
               <span>Rảnh tay · Whisper (tự ngắt và mở lại mic)</span>
             </label>
-          </div>
-
-          <div class="control-group">
-            <label id="audio-upload-label" class="btn btn-compact btn-ghost file-trigger is-disabled" for="audio-upload-input" aria-disabled="true">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-              <span>Tải audio</span>
-            </label>
-            <input id="audio-upload-input" type="file" accept="audio/*" hidden disabled>
-
-            <select id="sample-select" class="select-compact" aria-label="Chọn file audio mẫu để chạy thử">
-              <option value="">Mẫu audio có sẵn…</option>
-            </select>
-            <button type="button" id="run-sample-btn" class="btn btn-compact btn-ghost" disabled>Chạy mẫu</button>
           </div>
         </div>
 
@@ -299,7 +278,7 @@
           <span id="rag-mode-badge" class="meta-text">Hybrid RRF</span>
         </div>
         <div id="rag-context-body" class="rag-context-body">
-          <p class="muted-placeholder">Sau khi phân tích CV/JD, danh sách Skill Gaps, Whisper Hotwords và câu hỏi truy xuất từ RAG 2.0 sẽ hiển thị tại đây.</p>
+          <p class="muted-placeholder">Sau khi phân tích CV/JD, tóm tắt hồ sơ, Skill Gaps, Whisper Hotwords và Episodic Memory sẽ hiển thị tại đây.</p>
         </div>
       </section>
     </aside>
@@ -334,6 +313,6 @@
     </div>
   </dialog>
 
-  <script src="/static/app.js?v=20261224" defer></script>
+  <script src="/static/app.js?v=20261226c" defer></script>
 </body>
 </html>
