@@ -1,51 +1,64 @@
-# CS311 · Hệ thống luyện phỏng vấn kỹ thuật bằng giọng nói
+# InterSim: hệ thống luyện phỏng vấn kỹ thuật bằng giọng nói chạy cục bộ
 
-Bản phục vụ bảo vệ ngày 24/12/2026, dựa trên ZIP có mã 97f369a. Đọc **CS311_Ban_giao.md** để xem kết quả thực tế, giới hạn kiểm thử và kịch bản demo 3 phút. Không dùng số liệu benchmark cũ để mô tả bản mới.
+InterSim nhận đầu vào gồm vị trí ứng tuyển, cấp độ kinh nghiệm, hồ sơ CV/JD và câu trả lời bằng giọng nói hoặc văn bản của ứng viên. Hệ thống trả về câu hỏi nối tiếp theo ngữ cảnh dự án, giọng đọc phản hồi và báo cáo chấm điểm Rubric 4 tiêu chí. Toàn bộ luồng suy luận chạy cục bộ trên máy cá nhân qua Ollama, `faster-whisper`, Piper TTS và SQLite, không gọi dịch vụ cloud ngoài.
 
-## Chạy trên máy đã chuẩn bị
+## Thành phần hệ thống
 
-Dùng Python 3.12 trong môi trường của nhóm. Khởi động Ollama với model cục bộ có trong ollama list. Kiểm tra các giá trị trong .env.example trước khi tạo .env, đặc biệt là đường dẫn giọng đọc và tên model. Biến môi trường đã đặt có thể ghi đè tệp .env.
+| Thành phần | Vai trò | File |
+| :--- | :--- | :--- |
+| CV/JD Analyzer | Đọc CV (PDF, DOCX, TXT, MD), trích xuất dự án, kinh nghiệm, kỹ năng khớp/thiếu và từ khóa công nghệ | `src/agents/analyzer.py`, `src/rag/document_loader.py` |
+| Hybrid RAG Retriever | Truy xuất tối đa 8 câu từ kho 125 câu (16 chủ đề) bằng BM25, Dense `paraphrase-multilingual-MiniLM-L12-v2`, RRF và trọng số cấp độ | `src/rag/retriever.py`, `data/question_bank.json` |
+| STT & Post-Correction | Nhận dạng giọng nói bằng `faster-whisper` (`int8` + VAD), chuẩn hóa thuật ngữ IT có kiểm tra ngưỡng chỉnh sửa và giữ đại từ | `src/audio/stt.py`, `src/audio/post_correction.py` |
+| Interviewer Agent | Điều phối hội thoại 5 pha (khởi động, đào sâu, hành vi STAR, động lực, hỏi ngược) và cập nhật bộ nhớ phiên | `src/agents/interviewer.py`, `src/agents/memory.py` |
+| TTS Engine | Chuyển câu hỏi thành tệp WAV bằng Piper (hoặc VieNeu-TTS tùy chọn), đặt tên tệp theo mã phiên để tránh ghi đè | `src/audio/tts.py` |
+| Rubric Evaluator | Chấm 4 tiêu chí bằng LLM kèm kiểm tra schema `Pydantic`, lọc câu phủ định Red Flag và áp trần điểm theo lỗi nghiêm trọng | `src/agents/evaluator.py` |
+| Web Studio & Session Store | Phục vụ giao diện web qua FastAPI, lưu phiên bằng SQLite (`SESSION_DB_PATH`), khóa theo phiên và khôi phục sau khi tải lại trang | `web_server.py`, `web/index.html`, `web/app.js` |
+| MCP Server | Cung cấp 4 công cụ độc lập qua JSON-RPC 2.0 (`stdio`): `search_question_bank`, `analyze_cv_jd_tool`, `get_interview_session`, `evaluate_session_rubric` | `src/mcp_server.py` |
 
-    python check_demo.py --voice
-    python web_server.py --port 8001
+## Cài đặt môi trường
 
-Mở http://127.0.0.1:8001. Giao diện Web hỗ trợ CV PDF có chữ, DOCX, TXT và MD. Chế độ mic thủ công là mặc định. Rảnh tay vẫn gửi file âm thanh đến Whisper. Nhánh chữ dùng quy tắc chuẩn hóa, không đo tốc độ nói. Giao diện Gradio tùy chọn chạy với python app.py và dùng CV PDF.
+Yêu cầu Python 3.12, Ollama và kết nối Internet cho bước tải thư viện cùng trọng số lần đầu.
 
-## Cài mới nếu chưa có môi trường
+### 1. Tạo môi trường ảo và cấu hình `.env`
 
-Bước tải thư viện và trọng số cần Internet. Thực hiện **trước khi demo**, trong thư mục dự án và với đúng tài khoản sẽ chạy. Tránh ghi đè môi trường hoặc .env đã dùng ổn định.
+Trên Linux:
 
-### 1. Môi trường và Ollama
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
+```
 
-Trên Windows PowerShell với Python 3.12 đã cài:
+Trên Windows PowerShell:
 
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    python -m pip install -r requirements.txt
-    if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
 
-Trên Linux dùng Python 3.12:
+Nếu máy không có GPU NVIDIA, đặt `WHISPER_DEVICE=cpu` và `WHISPER_COMPUTE_TYPE=int8` trong `.env`.
 
-    python3.12 -m venv .venv
-    source .venv/bin/activate
-    python -m pip install -r requirements.txt
-    test -f .env || cp .env.example .env
+### 2. Tải model cục bộ
 
-Nếu đã có môi trường nhóm, kiểm tra gói còn thiếu trước khi cập nhật. Chưa xác minh cài sạch toàn bộ requirements trên mọi nền tảng. Máy chỉ dùng CPU có thể dùng WHISPER_DEVICE=cpu, WHISPER_COMPUTE_TYPE=int8. Nếu giữ VieNeu đã chuẩn bị trước, dùng TTS_ENGINE=vieneu và cài thêm gói vieneu>=3.9.0 nếu cần. Mặc định bản demo chọn Piper.
+Kéo model ngôn ngữ cho Ollama (khớp `OLLAMA_MODEL` trong `.env`):
 
-Cài Ollama bằng bộ cài cho hệ điều hành và khởi động dịch vụ. Nếu chưa chạy, dùng ollama serve ở cửa sổ riêng. Kiểm tra tên model trùng OLLAMA_MODEL trong .env.
+```bash
+ollama pull qwen2.5:3b
+ollama list
+```
 
-    ollama pull qwen2.5:3b
-    ollama list
+Tải trước trọng số `faster-whisper` và model nhúng Dense (tùy chọn; nếu bỏ qua, bộ truy xuất tự dùng BM25). Đặt `HF_HUB_OFFLINE=0` trong bước tải lần đầu, sau đó ứng dụng tự mặc định `HF_HUB_OFFLINE=1`:
 
-### 2. Nạp sẵn Whisper và Dense
+```bash
+HF_HUB_OFFLINE=0 python -c "from faster_whisper.utils import download_model; download_model('large-v3-turbo')"
+HF_HUB_OFFLINE=0 python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', device='cpu')"
+```
 
-Nếu máy chưa có model, chạy ở terminal có Internet, bên ngoài tiến trình ứng dụng. Đổi large-v3-turbo thành đúng WHISPER_MODEL được chọn. Khi dùng đường dẫn cục bộ có sẵn, bỏ qua bước tải tương ứng. Dense là tùy chọn, nếu thiếu sẽ dùng BM25 và xếp lại từ khóa.
+Tải model giọng tiếng Việt cho Piper TTS đặt vào `models/piper/`:
 
-    python -c "from faster_whisper.utils import download_model; download_model('large-v3-turbo')"
-    python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', device='cpu')"
-
-### Bước 3: Tải model giọng tiếng Việt cho Piper TTS
 ```bash
 mkdir -p models/piper
 wget -O models/piper/vi_VN-vais1000-medium.onnx \
@@ -54,23 +67,58 @@ wget -O models/piper/vi_VN-vais1000-medium.onnx.json \
   https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json
 ```
 
+## Chạy ứng dụng
 
-Trên Windows có thể tải hai tệp từ các URL trên và đặt trong models/piper. Chỉ dùng lệnh wget khi chưa có tệp, tránh ghi đè giọng đọc hiện tại. Kiểm tra PIPER_VOICE_PATH. Không có trọng số kèm theo kho mã nguồn.
+### Web Studio (chính)
 
-## Kiểm thử và báo cáo
+Khởi động Ollama rồi kiểm tra cấu hình và chạy máy chủ FastAPI:
 
-    python -B -m unittest discover -s tests -v
-    node tests/web_mic.cjs
-    python -m benchmarks.run_benchmarks --rag-only
+```bash
+./start_ollama.sh --bg        # Trên Windows: chạy `ollama serve` ở cửa sổ riêng
+python check_demo.py --voice
+python web_server.py --port 8000
+```
 
-Node chỉ cần cho mô phỏng mic. Chạy từ thư mục dự án. Lần benchmark mới ghi vào benchmarks/runs theo thời gian. Để đo đầy đủ với giọng thật, chuẩn bị JSON dạng mảng, mỗi phần tử gồm id, wav_path, reference, language, context và it_terms (mảng). Dùng dữ liệu được phép xử lý. Các tệp kết quả có thể chứa nội dung lời nói.
+Mở trình duyệt tại `http://127.0.0.1:8000`. Thêm cờ `--lan` nếu cần truy cập từ điện thoại trong cùng mạng LAN qua HTTPS tự ký để cấp quyền micro.
 
-    python -m benchmarks.run_benchmarks --manifest data/real_audio/manifest.json --asr-models large-v3-turbo
+### MCP Server độc lập
 
-Nếu không có manifest, chương trình dùng Piper tổng hợp mẫu. Tách số liệu tổng hợp khỏi số liệu người thật. Kết quả tại benchmarks/results/demo_125 là phép đo truy xuất và log kiểm thử của bản này. Các tập tin ở cấp trên là kết quả lịch sử. Độ trễ toàn lượt trong script là tổng ước lượng các khâu, không bao gồm mọi chi phí từ micro đến loa.
+```bash
+python src/mcp_server.py
+```
 
-## Ghi chú thiết kế
+Máy chủ đọc thông điệp JSON-RPC 2.0 từ `stdin` và trả kết quả ra `stdout`, dùng chung kho câu hỏi và tệp SQLite phiên với máy chủ web.
 
-Ba vai trò Analyzer, Interviewer và Evaluator dùng chung Ollama qua HTTP trên máy cục bộ. JSON có 125 câu thuộc 16 chủ đề. Kế hoạch Web lấy tối đa 8 câu theo vai trò và có thể ghép thêm câu từ planner Ollama. Quy tắc chọn câu dùng checklist, điểm từng lượt và lịch sử. Mã câu được giữ trước khi chuyển lượt để đối chiếu khi chấm. Phiên nằm trong RAM, tài liệu và âm thanh tạm có vòng đời riêng. Chỉ demo trên máy được kiểm soát. Tránh đưa nội dung thật hoặc dữ liệu nhạy cảm lên GitHub.
+### Đóng gói Docker
 
-Tài liệu trong HANDOVER.md và CHANGELOG_UPGRADE.md phản ánh các giai đoạn cũ. Bản này đã bỏ các provider ngoài, mặc định chỉ dùng kho cho planner và Piper cho TTS. Thông tin Git, yêu cầu môn học, phân công và quyền công bố phải do nhóm xác nhận.
+```bash
+docker build -t intersim .
+docker run --rm -p 8000:8000 intersim
+```
+
+`Dockerfile` đặt sẵn `HF_HUB_OFFLINE=1`; khi chạy trong container cần gắn thư mục chứa model cục bộ và cấu hình địa chỉ `OLLAMA_BASE_URL` phù hợp với mạng host.
+
+## Kiểm thử và benchmark
+
+Chạy toàn bộ kiểm thử tự động offline (không cần Internet hay GPU; đồng bộ với `.github/workflows/ci.yml`):
+
+```bash
+python -m unittest discover -s tests -v
+node tests/web_mic.cjs
+```
+
+Chạy benchmark truy xuất câu hỏi và đánh giá ASR/End-to-End:
+
+```bash
+python -m benchmarks.run_benchmarks --rag-only
+python -m benchmarks.run_benchmarks --manifest data/real_audio/manifest.json --asr-models large-v3-turbo
+```
+
+Kết quả đo truy xuất trên kho 125 câu được lưu tại `benchmarks/results/demo_125/rag_benchmark.json`. Các tệp nằm ở cấp trên trong `benchmarks/results/` là kết quả lịch sử của giai đoạn thử nghiệm trước.
+
+## Hạn chế
+
+- Kho 125 câu hỏi phân bố chưa đều giữa 16 chủ đề (ví dụ `RAG` và `LLM` có 14 câu mỗi chủ đề trong khi `Infrastructure as Code` có 1 câu); bộ kiểm thử truy xuất trong `benchmarks/results/demo_125/rag_benchmark.json` mới có nhãn cho 7/16 chủ đề và chạy ở chế độ chỉ có BM25 (`dense_available=false`).
+- Model mặc định `qwen2.5:3b` (Q4_K_M, 1,9 GB) được chọn để chạy chung VRAM 6 GB với Whisper, nhưng có thể bỏ sót chi tiết nằm ở cuối câu trả lời dài khi chấm Rubric.
+- Cơ chế khóa theo phiên (`_session_locks`) và lưu trữ SQLite chỉ phục vụ một tiến trình máy chủ; chưa có xác thực người dùng, hàng đợi GPU hay đo tải đồng thời nhiều người dùng.
+- Điểm Rubric do mô hình sinh chưa được đối chiếu độ tương đồng với điểm chấm của người phỏng vấn thật.
