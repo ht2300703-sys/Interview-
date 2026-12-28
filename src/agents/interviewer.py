@@ -637,10 +637,17 @@ class InterviewerAgent:
                     "Hãy bám sát ĐÚNG dự án ứng viên vừa kể, KHÔNG nhắc lại tên dự án cũ trong CV nữa."
                 )
 
-        if _is_sparse_candidate_turn(user_text):
+        answered_q = self.memory.current_question
+        has_project = _has_real_project_signal(self.memory.analysis, user_text)
+        is_project_intro = (
+            answered_q is None
+            and has_project
+            and not bool(_SPARSE_EXPERIENCE_RE.search(user_text or ""))
+        )
+
+        if _is_sparse_candidate_turn(user_text) and not is_project_intro:
             self.memory.sparse_turns += 1
 
-        answered_q = self.memory.current_question
         turn_idx = len(self.memory.turns) + 1
         norm_text = self._normalize_for_match(user_text, answered_q.keywords if answered_q else None)
         red_flags = detect_answer_red_flags(
@@ -818,7 +825,6 @@ class InterviewerAgent:
 
         # Pha 1 -> 2 (Xác thực nền tảng): nếu có dự án thực tế & nói nhiều "tụi em" -> hỏi Ownership;
         # nếu ứng viên Intern/Fresher chưa có dự án thực tế -> bỏ qua Ownership để tập trung sấy kiến thức nền
-        has_project = _has_real_project_signal(self.memory.analysis, user_text)
         if (
             self.memory.phase == "warmup"
             and answered_q is None
@@ -964,6 +970,7 @@ class InterviewerAgent:
         # Nếu ứng viên quá ít kinh nghiệm/trả lời ngắn không có dự án để đào -> tự động chèn câu hỏi lý thuyết nền từ bank
         use_theory_fallback = (
             next_q is not None
+            and not is_project_intro
             and (
                 self.memory.sparse_turns >= 2
                 or (self.memory.sparse_turns >= 1 and (not proj_focus or len(user_text.split()) < 18))
@@ -1011,7 +1018,17 @@ class InterviewerAgent:
                 )
             else:
                 core_kws = ", ".join(next_q.keywords[:4]) or next_q.topic
-                if proj_focus:
+                if is_project_intro:
+                    proj_ref = f" ({proj_focus})" if proj_focus else ""
+                    guidance = (
+                        f"{critique_hint}"
+                        f"Ứng viên vừa giới thiệu dự án thực tế{proj_ref} ở lượt đầu tiên. "
+                        "Viết đúng 2 câu ngắn gọn, tự nhiên: Câu 1 ghi nhận ngắn đúng tên/bài toán dự án ứng viên vừa nêu; "
+                        "Câu 2 đặt DUY NHẤT 1 câu hỏi kỹ thuật xoáy THẲNG vào chính dự án đó "
+                        "(hỏi kiến trúc tổng thể, luồng xử lý dữ liệu/mô hình, công nghệ sử dụng hoặc thách thức kỹ thuật chính mà họ đã giải quyết; "
+                        "TUYỆT ĐỐI KHÔNG chuyển sang câu hỏi lý thuyết chung chung không liên quan tới dự án vừa nêu, KHÔNG giảng bài, KHÔNG nói 'Hãy tưởng tượng')."
+                    )
+                elif proj_focus:
                     # Khi có điểm nhấn từ CV: KHÔNG đưa nguyên văn câu lý thuyết từ bank để tránh model lặp đề bài sách giáo khoa
                     guidance = (
                         f"{critique_hint}"

@@ -21,9 +21,9 @@ ANALYZER_SYSTEM = """Bạn là CV-JD Analyzer Agent trong hệ thống phỏng v
 Nhiệm vụ: Đọc CV ứng viên và JD (Job Description), sau đó trả về DUY NHẤT một đối tượng JSON hợp lệ theo đúng cấu trúc sau:
 {
   "candidate_summary": "Tóm tắt ngắn gọn 2 câu về ứng viên",
-  "projects": ["Tên dự án thực tế hoặc đồ án nổi bật trong CV (rỗng [] nếu không có)"],
+  "projects": ["CHỈ ghi tên ngắn gọn của dự án nổi bật trong CV, KHÔNG kèm tech stack sau dấu '|', ngày tháng hay câu mô tả (rỗng [] nếu không có)"],
   "experiences": ["Vị trí / công ty / kinh nghiệm làm việc hoặc thực tập trong CV (rỗng [] nếu không có)"],
-  "awards_competitions": ["Giải thưởng, cuộc thi, hackathon, Olympic, Kaggle trong CV (rỗng [] nếu không có)"],
+  "awards_competitions": ["CHỈ ghi tên ngắn gọn của giải thưởng, cuộc thi, hackathon trong CV, KHÔNG kèm tech stack hay ngày tháng (rỗng [] nếu không có)"],
   "skills_matched": ["kỹ năng 1", "kỹ năng 2"],
   "skill_gaps": ["lỗ hổng cần hỏi sâu 1", "lỗ hổng 2"],
   "tech_keywords": ["RAG", "LLM", "Python", "Docker"],
@@ -68,6 +68,33 @@ class CVJDAnalysis:
         return items
 
 
+_BULLET_PREFIX_RE = re.compile(r"^\s*[-–—•*▪◦·]+\s+")
+_ACTION_SENTENCE_RE = re.compile(
+    r"^(?:built|designed|implemented|developed|created|led|fine-?tuned|extracted|serialized|"
+    r"optimized|deployed|integrated|trained|evaluated|used|worked|managed|collaborated|"
+    r"xây\s+dựng|thiết\s+kế|triển\s+khai|phát\s+triển|tối\s+ưu|huấn\s+luyện)\b",
+    flags=re.IGNORECASE,
+)
+_TRAILING_DATE_RE = re.compile(
+    r"\s*(?:\[[^\]]*\d{4}[^\]]*\]|\([^)]*\d{4}[^)]*\)|"
+    r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+)?\d{4}"
+    r"(?:\s*[-–—]\s*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+)?(?:\d{4}|present|now|nay))?)\s*$",
+    flags=re.IGNORECASE,
+)
+
+
+def _clean_highlight_title(text: str) -> str:
+    """Rút gọn tiêu đề dự án/cuộc thi/kinh nghiệm: bỏ bullet, tech stack sau '|' và ngày tháng ở cuối."""
+    s = (text or "").strip().lstrip("-–—•*▪◦·#: \t").strip()
+    if not s:
+        return ""
+    if "|" in s:
+        s = s.split("|", 1)[0].strip()
+    s = _TRAILING_DATE_RE.sub("", s).strip(" -–—,:;|")
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
 def _extract_cv_highlights_fallback(cv_text: str) -> tuple[list[str], list[str], list[str]]:
     """Trích nhanh dự án, kinh nghiệm và giải thưởng/cuộc thi từ CV khi LLM fallback hoặc bỏ sót."""
     if not (cv_text or "").strip():
@@ -77,48 +104,68 @@ def _extract_cv_highlights_fallback(cv_text: str) -> tuple[list[str], list[str],
     awards: list[str] = []
 
     section = ""
+    in_bullet = False
     for raw_line in cv_text.splitlines():
-        clean = raw_line.strip(" -•*\t#:")
-        if not clean:
+        is_bullet = bool(_BULLET_PREFIX_RE.match(raw_line))
+        clean_raw = raw_line.strip(" -–—•*▪◦·\t#:")
+        if not clean_raw:
+            in_bullet = False
             continue
-        low = clean.lower()
+        low_raw = clean_raw.lower()
         # Nhận diện tiêu đề mục trong CV (tiếng Việt & tiếng Anh, tối đa 4 từ và không chứa năm/số thứ hạng)
-        word_cnt = len(clean.split())
-        if len(clean) <= 36 and word_cnt <= 4 and not re.search(r"\d", clean):
-            if re.search(r"\b(projects?|dự án|đồ án)\b", low) and not re.search(r"\b(giải|award|hackathon|experience|kinh nghiệm)\b", low):
+        word_cnt = len(clean_raw.split())
+        if not is_bullet and len(clean_raw) <= 36 and word_cnt <= 4 and not re.search(r"\d", clean_raw):
+            if re.search(r"\b(projects?|dự án|đồ án)\b", low_raw) and not re.search(r"\b(giải|award|hackathon|experience|kinh nghiệm)\b", low_raw):
                 section = "projects"
+                in_bullet = False
                 continue
-            if re.search(r"\b(work\s+experience|experience|kinh nghiệm|employment|internship)\b", low):
+            if re.search(r"\b(work\s+experience|experience|kinh nghiệm|employment|internship)\b", low_raw):
                 section = "experiences"
+                in_bullet = False
                 continue
-            if re.search(r"\b(awards?|honors?|achievements?|competitions?|giải thưởng|cuộc thi|thành tích)\b", low):
+            if re.search(r"\b(awards?|honors?|achievements?|competitions?|giải thưởng|cuộc thi|thành tích)\b", low_raw):
                 section = "awards"
+                in_bullet = False
                 continue
-            if re.search(r"\b(education|học vấn|skills?|kỹ năng|certificates?|chứng chỉ|contact|liên hệ)\b", low):
+            if re.search(r"\b(education|học vấn|skills?|kỹ năng|certificates?|chứng chỉ|contact|liên hệ)\b", low_raw):
                 section = ""
+                in_bullet = False
                 continue
 
-        if not (8 <= len(clean) <= 130):
+        # Bỏ qua dòng bullet, dòng xuống hàng nối tiếp của bullet, dòng bắt đầu bằng chữ thường hoặc kết thúc bằng dấu chấm câu
+        if is_bullet or _ACTION_SENTENCE_RE.match(clean_raw):
+            in_bullet = not clean_raw.endswith(".")
             continue
+        if in_bullet:
+            if clean_raw.endswith("."):
+                in_bullet = False
+            continue
+        if clean_raw[0].islower() or clean_raw.endswith("."):
+            continue
+
+        title = _clean_highlight_title(clean_raw)
+        if not (6 <= len(title) <= 90):
+            continue
+        low = title.lower()
 
         if section == "awards" or re.search(
-            r"\b(hackathon|kaggle|icpc|olympic|olympiad|giải nhất|giải nhì|giải ba|top\s*\d+|runner[\s-]?up|winner|champion|award|cuộc thi|competition)\b",
+            r"\b(hackathon|kaggle|icpc|olympic|olympiad|giải nhất|giải nhì|giải ba|top\s*\d+|runner[\s-]?up|winner|champion|award|cuộc thi|competition|challenge)\b",
             low,
         ):
-            if clean not in awards and len(awards) < 3:
-                awards.append(clean)
+            if title not in awards and len(awards) < 3:
+                awards.append(title)
         elif section == "experiences" or re.search(
             r"\b(intern\s+at|engineer\s+at|developer\s+at|thực tập tại|làm việc tại|công ty|corp|inc\.|ltd\.|jsc)\b",
             low,
         ):
-            if clean not in experiences and len(experiences) < 3:
-                experiences.append(clean)
+            if title not in experiences and len(experiences) < 3:
+                experiences.append(title)
         elif section == "projects" or re.search(
-            r"\b(project|dự án|đồ án|hệ thống|ứng dụng|chatbot|platform|pipeline|website|app)\b",
+            r"\b(project|dự án|đồ án|hệ thống|ứng dụng|chatbot|assistant|platform|pipeline|website|app)\b",
             low,
         ):
-            if clean not in projects and len(projects) < 3:
-                projects.append(clean)
+            if title not in projects and len(projects) < 3:
+                projects.append(title)
 
     return projects, experiences, awards
 
@@ -259,18 +306,18 @@ def analyze_cv_jd(
                     {"role": "user", "content": prompt},
                 ],
                 "stream": False,
-                "options": {"temperature": 0.1, "num_predict": 350},
+                "options": {"temperature": 0.1, "num_ctx": 4096, "num_predict": 600},
             },
-            timeout=60,
+            timeout=120,
         )
         resp.raise_for_status()
         raw = resp.json()["message"]["content"].strip()
         data = _parse_json_object(raw)
         schema = _CVJDAnalysisSchema(
             candidate_summary=str(data.get("candidate_summary", "")).strip(),
-            projects=_ensure_str_list(data.get("projects"))[:4],
-            experiences=_ensure_str_list(data.get("experiences"))[:3],
-            awards_competitions=_ensure_str_list(data.get("awards_competitions"))[:3],
+            projects=[t for t in (_clean_highlight_title(x) for x in _ensure_str_list(data.get("projects"))) if t and not _ACTION_SENTENCE_RE.match(t)][:4],
+            experiences=[t for t in (_clean_highlight_title(x) for x in _ensure_str_list(data.get("experiences"))) if t][:3],
+            awards_competitions=[t for t in (_clean_highlight_title(x) for x in _ensure_str_list(data.get("awards_competitions"))) if t and not _ACTION_SENTENCE_RE.match(t)][:3],
             skills_matched=_ensure_str_list(data.get("skills_matched")),
             skill_gaps=_ensure_str_list(data.get("skill_gaps")),
             tech_keywords=_ensure_str_list(data.get("tech_keywords")),
@@ -388,9 +435,9 @@ def _call_ollama_planner(system_prompt: str, user_prompt: str) -> dict:
                 {"role": "user", "content": user_prompt},
             ],
             "stream": False,
-            "options": {"temperature": 0.2, "num_predict": 800},
+            "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 1600},
         },
-        timeout=90,
+        timeout=120,
     )
     resp.raise_for_status()
     return _parse_json_object(resp.json()["message"]["content"])
